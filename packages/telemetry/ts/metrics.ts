@@ -6,7 +6,7 @@ import {resourceFromAttributes} from '@opentelemetry/resources';
 
 let meter: Meter | undefined;
 const boundaries = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
-const operations = new Set(['auth.signup', 'auth.login', 'auth.logout', 'auth.session', 'check_health', 'payment.initiate', 'payment.get', 'payment.settlement', 'payment.refund', 'POST /webhooks/provider', 'POST /events/order', 'GET /health/live', 'GET /health/ready', 'POST /webhooks/grafana', 'POST /incidents', 'GET /incidents', 'GET /incidents/{id}', 'GET /investigations/{id}']);
+const operations = new Set(['auth.signup', 'auth.login', 'auth.logout', 'auth.session', 'check_health', 'payment.initiate', 'payment.get', 'payment.settlement', 'payment.refund', 'POST /webhooks/provider', 'POST /events/order', 'GET /health/live', 'GET /health/ready', 'POST /webhooks/grafana', 'POST /incidents', 'GET /incidents', 'GET /incidents/{id}', 'GET /investigations/{id}', 'POST /jobs/investigation']);
 
 export function initMetrics(service: string): () => Promise<void> {
   const endpoint = process.env.INCIDENT_SYSTEM_TELEMETRY_METRICS_ENDPOINT;
@@ -14,7 +14,7 @@ export function initMetrics(service: string): () => Promise<void> {
   const url = new URL(endpoint);
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/v1/metrics' || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) throw new Error('INCIDENT_SYSTEM_TELEMETRY_METRICS_ENDPOINT must be an HTTPS or loopback /v1/metrics URL');
   const source = process.env.INCIDENT_SYSTEM_TELEMETRY_SOURCE === 'integration' ? 'integration' : 'application';
-  const role = process.env.INCIDENT_SYSTEM_PROCESS_ROLE === 'publisher' ? 'publisher' : 'server';
+  const role = process.env.INCIDENT_SYSTEM_PROCESS_ROLE === 'publisher' ? 'publisher' : process.env.INCIDENT_SYSTEM_PROCESS_ROLE === 'worker' ? 'worker' : 'server';
   const provider = new MeterProvider({
     resource: resourceFromAttributes({'service.name': service, 'service.instance.id': randomUUID(), process_role: role, source}),
     views: [{instrumentName: 'incident_system_operation_duration', aggregation: {type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM, options: {boundaries}}, aggregationCardinalityLimit: 1000}],

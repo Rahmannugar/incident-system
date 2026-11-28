@@ -4,7 +4,10 @@ Incident Service owns its PostgreSQL database and the `incidents` schema. It
 persists an incident separately from its single queued investigation. A grouped
 notification commits atomically. The unique external lifecycle key and row lock
 serialize duplicates; a unique incident foreign key prevents duplicate investigations.
-No investigation is executed or dispatched by intake.
+An investigation insert also writes one immutable dispatch outbox row through an
+owned SQL trigger. The incident, investigation and dispatch intent commit together;
+the transaction emits NOTIFY only after commit. Intake does not wait for delivery
+or execution. Existing queued records receive dispatch rows during migration.
 
 Grafana identifies an alert lifecycle by activity source, fingerprint and normalized
 `startsAt`. Repeated firing notifications reuse the incident/investigation.
@@ -26,3 +29,59 @@ logs include request and incident/investigation identifiers, never submitted tex
 credentials, raw database exceptions or Grafana notification bodies. The listener
 and in-flight/body limits bound local intake. The service has no database access to
 commerce services or unrestricted evidence tools.
+
+## Dispatch and coordination
+
+The Incident publisher claims batches of up to20 outbox rows with30-second leases,
+publishes outside its database transaction and fences per-item acknowledgements.
+Stable job IDs identify QStash deduplication and durable receiver receipts. Publication
+uses bounded backoff and eight-claim exhaustion. LISTEN wakes the publisher after
+commit; startup scanning and five-second polling recover missed notifications.
+QStash acceptance is distinct from receiver processing.
+
+The worker verifies raw-body signatures and exact destination before parsing the
+version1 job. It checks that the envelope matches the immutable owned outbox, then
+commits a job-ID/body-hash receipt before acknowledging HTTP. A process crash after
+that ACK cannot lose the accepted work: the independent worker loop scans persisted
+receipts on startup and polls for work. Duplicate delivery cannot reset progress.
+
+Claim/recovery/finish/failure transitions use one database-scoped advisory transaction
+lock. Active claims and unfinished Box reservations together consume at most three
+slots across workers. Attempt tokens fence stale completion. Heartbeats occur every
+two seconds with30-second leases. Box attempts have a120-second execution deadline;
+failed/expired attempts retry with bounded backoff, up to three total attempts.
+A Box whose deletion is unconfirmed retains its slot and blocks a replacement.
+
+## Dedicated Box lifecycle
+
+The worker commits a named resource reservation and creation intent before calling
+Upstash Box. Each attempt has a distinct provider name and label; a lost create
+response is reconciled by that identity. Creation is never blindly repeated.
+Cleanup persists across worker restart. An uncertain create with no discoverable
+resource remains inspectable and retains ownership instead of assuming absence.
+
+The pinned official TypeScript SDK runs in short-lived child processes so static
+SDK calls cannot wait indefinitely in the worker. Those children receive only the
+Box key and fixed operation arguments, with bounded IPC results and no SDK output
+logging. Killing a local child does not stop a remote Box. Remote probe commands
+use OS execution limits; deletion is independently checked through provider deleted-state metadata or404.
+
+Each probe uses the Node runtime, small resource size and an outbound domain
+allowlist containing only upstash.com. It uploads fixed code and a per-attempt
+marker, checks outbound HTTPS and remote execution timeout, and retrieves a bounded
+result. No database credential, model key, incident description, source checkout
+or fault diagnosis is uploaded. Validated probe state plus confirmed deletion is
+required before awaiting_evidence; attempt history records box_probe_completed.
+This is a lifecycle probe, with no AI diagnosis or report. Historical awaiting_box
+rows retain their earlier coordination result and are not silently requeued.
+
+The publisher and worker use their own scoped runtime environments. Operator/API
+credentials are not passed to them. Public investigation reads exclude internal
+claim tokens and lease fields. Existing resolved incidents can retain queued intent
+for historical investigation; alert resolution does not delete accepted work.
+
+`task run-incident` runs intake/status, `task run-incident-publisher` publishes jobs,
+and `task run-incident-worker` runs signed receipt and Box lifecycle probes, requiring
+INCIDENT_SYSTEM_BOX_API_KEY. `task check-box` verifies owned resource recovery;
+`task check-box-hosted` runs two real hosted probes and requires that key. `task check-dispatch`
+verifies real PostgreSQL ownership/recovery and Docker QStash signed delivery.

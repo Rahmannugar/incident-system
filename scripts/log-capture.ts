@@ -1,9 +1,9 @@
 import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { ServiceName } from './services.ts';
+import type { ServiceName, ProcessRole } from './services.ts';
 
 const fields = new Set(['operation', 'request_id', 'trace_id', 'span_id', 'order_id', 'payment_id', 'event_id', 'provider_event_id', 'status', 'code', 'duration_ms', 'applied', 'duplicate', 'claimed', 'acknowledged', 'published', 'exhausted', 'dependency', 'port', 'http_port', 'message', 'error_type', 'error_code', 'error_message', 'sqlstate', 'outcome', 'outcome_reason', 'retryable', 'attempt', 'provider', 'provider_message_id', 'sku', 'quantity', 'reservation_state', 'event_type', 'incident_id', 'investigation_id', 'alerts_received']);
-export function capturedLog(line: string, service: ServiceName, role: 'server' | 'publisher' = 'server', source: 'application' | 'integration' = 'application'): string | undefined {
+export function capturedLog(line: string, service: ServiceName, role: ProcessRole = 'server', source: 'application' | 'integration' = 'application'): string | undefined {
   let value: unknown; try {value = JSON.parse(line);} catch {return undefined;}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const input = value as Record<string, unknown>;
@@ -19,7 +19,7 @@ export function capturedLog(line: string, service: ServiceName, role: 'server' |
   }
   return JSON.stringify(record) + '\n';
 }
-export function logCapture(service: ServiceName, role: 'server' | 'publisher', directory = resolve('local/runtime/logs'), source: 'application' | 'integration' = 'application') {
+export function logCapture(service: ServiceName, role: ProcessRole, directory = resolve('local/runtime/logs'), source: 'application' | 'integration' = 'application') {
   mkdirSync(directory, {recursive: true, mode: 0o700});
   const prefix = `${service}-${role}-`;
   const files = readdirSync(directory).filter(name => name.startsWith(prefix) && /-\d+(?:\.[1-3])?\.jsonl$/.test(name));

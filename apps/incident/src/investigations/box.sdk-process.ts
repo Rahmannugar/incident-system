@@ -1,0 +1,102 @@
+import {Box,BoxError} from '@upstash/box';
+import {BoxProviderError,probeResult,providerId,providerResource,record,type ProviderErrorCode,type SDKRequest} from './box.provider.ts';
+
+const probeSource=`'use strict';
+const fs=require('node:fs');
+(async()=>{
+  const marker=fs.readFileSync('/workspace/home/marker.txt','utf8');
+  if(!/^[a-f0-9-]{36}$/.test(marker))throw new Error('Invalid marker');
+  const response=await fetch('https://upstash.com/docs/llms.txt',{redirect:'error',signal:AbortSignal.timeout(5000)});
+  const outboundStatus=response.status;
+  await response.body?.cancel();
+  if(outboundStatus<200||outboundStatus>=300)throw new Error('Outbound probe failed');
+  fs.writeFileSync('/workspace/home/result.json',JSON.stringify({marker,nodeVersion:process.version,outboundStatus}));
+})().catch(()=>{process.exitCode=1;});
+`;
+
+function verifyBox(box:Box):void {
+  const policy=box.networkPolicy;
+  if(box.size!=='small'||policy.mode!=='custom'||policy.allowedDomains?.length!==1||policy.allowedDomains[0]!=='upstash.com'||(policy.allowedCidrs?.length??0)!==0)throw new BoxProviderError('box_invalid_response');
+}
+
+function request(value:unknown):SDKRequest {
+  const row=record(value);
+  if(!row||typeof row.apiKey!=='string'||!row.apiKey||row.apiKey.length>4096)throw new BoxProviderError('box_rejected');
+  if(row.operation==='delete'&&providerId(row.id))return {operation:'delete',apiKey:row.apiKey,id:row.id};
+  if(!providerResource(row.resource))throw new BoxProviderError('box_rejected');
+  if(row.operation==='create'||row.operation==='list')return {operation:row.operation,apiKey:row.apiKey,resource:row.resource};
+  const resource=record(row.resource);
+  if(row.operation==='probe'&&resource&&providerId(resource.id))return {operation:'probe',apiKey:row.apiKey,resource:{...row.resource,id:resource.id}};
+  throw new BoxProviderError('box_rejected');
+}
+async function execute(input:SDKRequest):Promise<unknown>{
+  const connection={apiKey:input.apiKey,enableTelemetry:false};
+  if(input.operation==='create'){
+    const box=await Box.create({...connection,name:input.resource.name,labels:[input.resource.label],runtime:'node',size:'small',timeout:20000,networkPolicy:{mode:'custom',allowedDomains:['upstash.com']}});
+    if(!providerId(box.id))throw new BoxProviderError('box_invalid_response');verifyBox(box);return box.id;
+  }
+  if(input.operation==='list'){
+    const boxes:unknown=await Box.list({...connection,label:input.resource.label});
+    if(!Array.isArray(boxes))throw new BoxProviderError('box_invalid_response');
+    const matches:string[]=[];
+    for(const value of boxes){
+      const box=record(value);if(!box)throw new BoxProviderError('box_invalid_response');
+      if(box.name!==input.resource.name||box.status==='deleted')continue;
+      if(!Array.isArray(box.labels)||!box.labels.includes(input.resource.label)||!providerId(box.id))throw new BoxProviderError('box_invalid_response');
+      matches.push(box.id);if(matches.length>100)throw new BoxProviderError('box_invalid_response');
+    }
+    return matches;
+  }
+  if(input.operation==='delete'){
+    try{await Box.delete({...connection,boxIds:[input.id]});}
+    catch(error){if(!(error instanceof BoxError&&error.statusCode===404))throw error;}
+    // Hosted Box retains a deleted metadata tombstone with HTTP200. The SDK
+    // get() object omits status, so inspect this exact resource through its API.
+    for(let attempt=0;attempt<8;attempt++){
+      const response=await fetch(`https://us-east-1.box.upstash.com/v2/box/${input.id}`,{
+        headers:{'X-Box-Api-Key':input.apiKey},redirect:'error',signal:AbortSignal.timeout(5000),
+      });
+      if(response.status===404)return null;
+      if(!response.ok)throw new BoxProviderError('box_unavailable');
+      const data=record(await response.json());
+      if(!data||data.id!==input.id)throw new BoxProviderError('box_invalid_response');
+      if(data.status==='deleted')return null;
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    throw new BoxProviderError('box_unavailable');
+  }
+  if(input.operation!=='probe')throw new BoxProviderError('box_rejected');
+  const box=await Box.get(input.resource.id,{...connection,timeout:20000});
+  if(box.id!==input.resource.id)throw new BoxProviderError('box_invalid_response');
+  verifyBox(box);
+  await box.files.write({path:'/workspace/home/marker.txt',content:input.resource.marker});
+  await box.files.write({path:'/workspace/home/probe.cjs',content:probeSource});
+  const run=await box.exec.command('timeout -k 2s 10s node /workspace/home/probe.cjs');
+  if(run.status!=='completed'||run.exitCode!==0)throw new BoxProviderError('box_unavailable');
+  const timed=await box.exec.command("timeout -k 1s 1s node -e 'setInterval(()=>{},1000)'");
+  if(timed.status!=='failed'||timed.exitCode!==124)throw new BoxProviderError('box_invalid_response');
+  const raw=await box.files.read('/workspace/home/result.json',{length:8192});
+  let value:unknown;try{value=JSON.parse(raw);}catch{throw new BoxProviderError('box_invalid_response');}
+  const row=record(value);const result={...row,timeoutVerified:true};
+  if(!probeResult(result,input.resource.marker))throw new BoxProviderError('box_invalid_response');
+  return result;
+}
+function errorCode(error:unknown):ProviderErrorCode {
+  if(error instanceof BoxProviderError)return error.code;
+  if(error instanceof BoxError){
+    if(error.statusCode===404)return 'box_not_found';
+    if(error.statusCode&&error.statusCode>=400&&error.statusCode<500)return 'box_rejected';
+  }
+  return 'box_unavailable';
+}
+function reply(message:unknown):void {
+  if(!process.send){process.exitCode=1;return;}
+  if(Buffer.byteLength(JSON.stringify(message))>16384)message={ok:false,code:'box_invalid_response'};
+  process.send(message,()=>{process.disconnect();process.exitCode=0;});
+}
+process.once('message',(value:unknown)=>{
+  // Only fixed operations/results cross IPC. SDK errors, stdout and credentials
+  // never become parent logs or investigation artifacts.
+  void Promise.resolve().then(()=>execute(request(value))).then(value=>reply({ok:true,value}),error=>reply({ok:false,code:errorCode(error)}));
+});
+process.once('disconnect',()=>{process.exitCode=0;});

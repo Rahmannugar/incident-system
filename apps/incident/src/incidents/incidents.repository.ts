@@ -1,3 +1,4 @@
+import {traceparent} from '../../../../packages/telemetry/ts/telemetry.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import {insertIncident,lockIncident,resolveIncident,touchIncident,insertInvestigation,getInvestigationForIncident,getIncident,getInvestigation,listIncidents,observeWindow} from './incidents.queries.js';
@@ -20,7 +21,7 @@ export class IncidentRepository {
         if(input.kind==='grafana' && (incident.status==='open'||input.resolvedAt))await observeWindow.run({id:incident.id,windowStart:input.start,windowEnd:input.end},client);
         if (input.resolvedAt) await resolveIncident.run({id:incident.id,resolvedAt:input.resolvedAt},client);
         else await touchIncident.run({id:incident.id},client);
-        if (!input.resolvedAt && incident.status==='open') await insertInvestigation.run({id:randomUUID(),incidentId:incident.id},client);
+        if (!input.resolvedAt && incident.status==='open') await insertInvestigation.run({id:randomUUID(),incidentId:incident.id,traceparent:traceparent()??null},client);
         const [investigation] = await getInvestigationForIncident.run({incidentId:incident.id},client);
         results.push({incident_id:incident.id,investigation_id:investigation?.id??null,status:input.resolvedAt?'resolved':incident.status,duplicate:inserted.length===0});
       }

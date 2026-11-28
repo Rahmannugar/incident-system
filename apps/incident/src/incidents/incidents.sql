@@ -13,7 +13,7 @@ UPDATE incidents.incidents SET status='resolved', resolved_at=coalesce(resolved_
 UPDATE incidents.incidents SET last_seen_at=now() WHERE id=:id!;
 
 /* @name InsertInvestigation */
-INSERT INTO incidents.investigations (id,incident_id) VALUES (:id!,:incidentId!) ON CONFLICT (incident_id) DO NOTHING;
+INSERT INTO incidents.investigations (id,incident_id,traceparent) VALUES (:id!,:incidentId!,:traceparent) ON CONFLICT (incident_id) DO NOTHING;
 
 /* @name GetInvestigationForIncident */
 SELECT * FROM incidents.investigations WHERE incident_id=:incidentId!;

@@ -1,4 +1,5 @@
-import type {PoolConfig} from 'pg';
+import type { PoolConfig } from 'pg';
+import { qstashConnection, qstashSigningKeys, qstashURL } from '../../../packages/qstash/config.ts';
 
 export class ConfigurationError extends Error {}
 function required(name: string): string {
@@ -36,9 +37,26 @@ export function incidentDatabaseUrl(): string {
   return url.toString();
 }
 export function incidentConfig() {
-  const endpoint = new URL(`http://${address('INCIDENT_SYSTEM_INCIDENT_HTTP_ADDRESS', '127.0.0.1:3003')}`);
+  const endpoint = new URL(`http://${address('INCIDENT_SYSTEM_INCIDENT_HTTP_ADDRESS', '127.0.0.1:13003')}`);
   const webhookToken = required('INCIDENT_SYSTEM_INCIDENT_WEBHOOK_TOKEN');
   const apiToken = required('INCIDENT_SYSTEM_INCIDENT_API_TOKEN');
   if (webhookToken.length < 32 || apiToken.length < 32 || webhookToken === apiToken) throw new ConfigurationError('Incident API and webhook tokens must be distinct and at least32 characters');
   return {database: incidentDatabaseConfig(), host: endpoint.hostname.replace(/^\[|\]$/g, ''), port: Number(endpoint.port || 80), webhookToken, apiToken};
+}
+
+function workerDestination() {
+  return qstashURL('INCIDENT_SYSTEM_INCIDENT_WORKER_CALLBACK_BASE_URL',undefined,{allowDockerHost:(process.env.INCIDENT_SYSTEM_QSTASH_MODE??'hosted')==='local'}).origin+'/jobs/investigation';
+}
+export function incidentDispatchConfig() {
+  return {database:incidentDatabaseConfig(),...qstashConnection(),destination:workerDestination()};
+}
+export function incidentWorkerConfig() {
+  const endpoint=new URL('http://'+address('INCIDENT_SYSTEM_INCIDENT_WORKER_HTTP_ADDRESS','127.0.0.1:3004'));
+  return {database:incidentDatabaseConfig(),host:endpoint.hostname.replace(/^\[|\]$/g,''),port:Number(endpoint.port||80),destination:workerDestination(),keys:qstashSigningKeys()};
+}
+
+export function incidentBoxConfig():{apiKey:string} {
+  const apiKey=required('INCIDENT_SYSTEM_BOX_API_KEY');
+  if(apiKey.trim()!==apiKey||apiKey.length<16)throw new ConfigurationError('INCIDENT_SYSTEM_BOX_API_KEY is invalid');
+  return {apiKey};
 }

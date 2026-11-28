@@ -125,7 +125,7 @@ tasks:
     desc: Compile and run persistence and service integration tests
     cmds:
       - node node_modules/typescript/bin/tsc
-      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
+      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
 
   build:
     desc: Compile TypeScript and Go services
@@ -183,6 +183,36 @@ tasks:
     desc: Publish leased Order outbox batches to Notification through QStash
     cmds:
       - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts order publish
+
+  run-incident-publisher:
+    desc: Publish durable investigation dispatch batches through QStash
+    cmds:
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts incident publish
+
+  run-incident-worker:
+    desc: Run signed job receipt and dedicated Box lifecycle probes
+    cmds:
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts incident work
+
+  check-dispatch:
+    desc: Verify durable signed investigation dispatch and shared worker coordination
+    cmds:
+      - task: build
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/dispatch.integration.test.js
+
+  check-box:
+    desc: Verify durable Box ownership and cleanup recovery
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/box.integration.test.js
+
+  check-box-hosted:
+    desc: Verify two real dedicated Boxes, probes and confirmed deletion
+    env:
+      INCIDENT_SYSTEM_BOX_HOSTED_CHECK: 'true'
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/box.integration.test.js
 
   run-incident:
     desc: Run Incident intake and status APIs

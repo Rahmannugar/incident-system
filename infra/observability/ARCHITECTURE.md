@@ -114,13 +114,15 @@ The Incident System folder provisions two Grafana-managed rules, evaluated every
 - Old pending outbox events: oldest pending age exceeds 60 seconds while backlog
   is nonzero and the publisher snapshot is healthy.
 
-Both group by service and activity source and require a recent process heartbeat.
+The service-error rule covers the six commerce services; the outbox rule covers
+Payment and Order. This avoids routing Incident Service dispatch failures back into
+its own intake. Both group by service and activity source and require a recent process heartbeat.
 No data from stopped local services is OK; query failures remain evaluation errors.
 These are local demonstration thresholds. They do not assert consumer completion
 or dependency readiness. Notifications go to Incident Service through the project-owned webhook contact,
 with a dedicated bearer credential supplied from the environment. Grouping uses
 alert/service/source labels; firing and resolution observations share a lifecycle.
-The local target is host.docker.internal:3003. No email or chat provider is used.
+The local target is host.docker.internal:13003. No email or chat provider is used.
 
 `task check-alerting` uses the real disposable order flow to observe both rules
 firing and returning to normal after service recovery and queue drain. Grafana's

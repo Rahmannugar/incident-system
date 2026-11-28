@@ -1,7 +1,30 @@
 {
-  "srcDir": "apps/incident/src/incidents",
-  "transforms": [{"mode": "sql", "include": "incidents.sql", "emitTemplate": "{{dir}}/{{name}}.queries.ts"}],
+  "srcDir": "apps/incident/src",
+  "transforms": [
+    {
+      "mode": "sql",
+      "include": "incidents/incidents.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    },
+    {
+      "mode": "sql",
+      "include": "investigations/coordination.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    },
+    {
+      "mode": "sql",
+      "include": "investigations/dispatch.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    },
+    {
+      "mode": "sql",
+      "include": "investigations/box.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    }
+  ],
   "failOnError": true,
   "maxWorkerThreads": 1,
-  "db": {"ssl": false}
+  "db": {
+    "ssl": false
+  }
 }

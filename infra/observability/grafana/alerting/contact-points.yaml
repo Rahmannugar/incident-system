@@ -7,7 +7,7 @@ contactPoints:
         type: webhook
         disableResolveMessage: false
         settings:
-          url: http://host.docker.internal:3003/webhooks/grafana
+          url: http://host.docker.internal:13003/webhooks/grafana
           httpMethod: POST
           maxAlerts: '10'
           authorization_scheme: Bearer

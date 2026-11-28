@@ -142,6 +142,7 @@ export const touchIncident = new PreparedQuery<ITouchIncidentParams,ITouchIncide
 export interface IInsertInvestigationParams {
   id: string;
   incidentId: string;
+  traceparent?: string | null | void;
 }
 
 /** 'InsertInvestigation' return type */
@@ -153,12 +154,12 @@ export interface IInsertInvestigationQuery {
   result: IInsertInvestigationResult;
 }
 
-const insertInvestigationIR: any = {"usedParamSet":{"id":true,"incidentId":true},"params":[{"name":"id","required":true,"transform":{"type":"scalar"},"locs":[{"a":62,"b":65}]},{"name":"incidentId","required":true,"transform":{"type":"scalar"},"locs":[{"a":67,"b":78}]}],"statement":"INSERT INTO incidents.investigations (id,incident_id) VALUES (:id!,:incidentId!) ON CONFLICT (incident_id) DO NOTHING"};
+const insertInvestigationIR: any = {"usedParamSet":{"id":true,"incidentId":true,"traceparent":true},"params":[{"name":"id","required":true,"transform":{"type":"scalar"},"locs":[{"a":74,"b":77}]},{"name":"incidentId","required":true,"transform":{"type":"scalar"},"locs":[{"a":79,"b":90}]},{"name":"traceparent","required":false,"transform":{"type":"scalar"},"locs":[{"a":92,"b":103}]}],"statement":"INSERT INTO incidents.investigations (id,incident_id,traceparent) VALUES (:id!,:incidentId!,:traceparent) ON CONFLICT (incident_id) DO NOTHING"};
 
 /**
  * Query generated from SQL:
  * ```
- * INSERT INTO incidents.investigations (id,incident_id) VALUES (:id!,:incidentId!) ON CONFLICT (incident_id) DO NOTHING
+ * INSERT INTO incidents.investigations (id,incident_id,traceparent) VALUES (:id!,:incidentId!,:traceparent) ON CONFLICT (incident_id) DO NOTHING
  * ```
  */
 export const insertInvestigation = new PreparedQuery<IInsertInvestigationParams,IInsertInvestigationResult>(insertInvestigationIR);
@@ -171,10 +172,17 @@ export interface IGetInvestigationForIncidentParams {
 
 /** 'GetInvestigationForIncident' return type */
 export interface IGetInvestigationForIncidentResult {
+  attempt_count: number;
+  available_at: Date;
+  claim_token: string | null;
   created_at: Date;
+  error_code: string | null;
   id: string;
   incident_id: string;
+  lease_until: Date | null;
+  run_deadline: Date | null;
   status: string;
+  traceparent: string | null;
 }
 
 /** 'GetInvestigationForIncident' query type */
@@ -242,10 +250,17 @@ export interface IGetInvestigationParams {
 
 /** 'GetInvestigation' return type */
 export interface IGetInvestigationResult {
+  attempt_count: number;
+  available_at: Date;
+  claim_token: string | null;
   created_at: Date;
+  error_code: string | null;
   id: string;
   incident_id: string;
+  lease_until: Date | null;
+  run_deadline: Date | null;
   status: string;
+  traceparent: string | null;
 }
 
 /** 'GetInvestigation' query type */
