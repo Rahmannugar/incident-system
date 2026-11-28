@@ -1,7 +1,8 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {evidenceBundle,evidenceResult,evidenceOrigin,type EvidenceBundle,type EvidenceProbeResult} from './box.evidence.ts';
 
-export interface ProviderResource {name:string;label:string;marker:string}
+export interface ProviderResource {name:string;label:string;marker:string;evidenceOrigin?:string}
 export interface ProviderResourceWithId extends ProviderResource {id:string}
 export interface ProbeResult {marker:string;nodeVersion:string;outboundStatus:number;timeoutVerified:true}
 export interface BoxProvider {
@@ -9,6 +10,7 @@ export interface BoxProvider {
   find(resource:ProviderResource,signal:AbortSignal):Promise<string[]>;
   probe(resource:ProviderResourceWithId,signal:AbortSignal):Promise<ProbeResult>;
   delete(id:string,signal:AbortSignal):Promise<void>;
+  evidence(resource:ProviderResourceWithId,bundle:EvidenceBundle,signal:AbortSignal):Promise<EvidenceProbeResult>;
 }
 export type ProviderErrorCode='box_interrupted'|'box_timeout'|'box_unavailable'|'box_invalid_response'|'box_not_found'|'box_rejected';
 const codes:readonly ProviderErrorCode[]=['box_interrupted','box_timeout','box_unavailable','box_invalid_response','box_not_found','box_rejected'];
@@ -19,12 +21,13 @@ export type SDKRequest={apiKey:string}&(
   |{operation:'create'|'list';resource:ProviderResource}
   |{operation:'probe';resource:ProviderResourceWithId}
   |{operation:'delete';id:string}
+  |{operation:'evidence';resource:ProviderResourceWithId;bundle:EvidenceBundle}
 );
 export function record(value:unknown):Record<string,unknown>|undefined{return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined;}
 export function providerId(value:unknown):value is string{return typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value);}
 export function providerResource(value:unknown):value is ProviderResource {
   const row=record(value);
-  return !!row&&typeof row.name==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/.test(row.name)&&typeof row.label==='string'&&/^[a-zA-Z0-9._:-]{1,20}$/.test(row.label)&&typeof row.marker==='string'&&/^[a-f0-9-]{36}$/.test(row.marker);
+  return !!row&&typeof row.name==='string'&&/^[a-z0-9][a-z0-9_-]{0,99}$/.test(row.name)&&typeof row.label==='string'&&/^[a-zA-Z0-9._:-]{1,20}$/.test(row.label)&&typeof row.marker==='string'&&/^[a-f0-9-]{36}$/.test(row.marker)&&(row.evidenceOrigin===undefined||evidenceOrigin(row.evidenceOrigin));
 }
 export function probeResult(value:unknown,marker:string):value is ProbeResult {
   const row=record(value);
@@ -35,6 +38,7 @@ export class SDKBoxProvider implements BoxProvider {
   constructor(private readonly apiKey:string){if(!apiKey||apiKey.length>4096)throw new BoxProviderError('box_rejected');}
   private async call(request:SDKRequest,signal:AbortSignal):Promise<unknown>{
     if(signal.aborted)throw new BoxProviderError('box_interrupted');
+    if(Buffer.byteLength(JSON.stringify(request))>131072)throw new BoxProviderError('box_rejected');
     // SDK static calls have no cancellation API. Isolate their local lifetime;
     // stopping this child does not prove remote creation/execution has stopped.
     return new Promise((resolve,reject)=>{
@@ -42,7 +46,7 @@ export class SDKBoxProvider implements BoxProvider {
       let finished=false,answer:unknown,error:BoxProviderError|undefined,received=false;
       const kill=(code:ProviderErrorCode)=>{error??=new BoxProviderError(code);child.kill('SIGKILL');};
       const abort=()=>kill('box_interrupted');
-      const timer=setTimeout(()=>kill('box_timeout'),request.operation==='create'?90000:30000);
+      const timer=setTimeout(()=>kill('box_timeout'),request.operation==='create'?90000:request.operation==='evidence'?60000:30000);
       const finish=()=>{
         if(finished)return;finished=true;clearTimeout(timer);signal.removeEventListener('abort',abort);
         if(error)reject(error);else if(received)resolve(answer);else reject(new BoxProviderError('box_unavailable'));
@@ -78,6 +82,11 @@ export class SDKBoxProvider implements BoxProvider {
     if(!providerResource(resource)||!providerId(resource.id))throw new BoxProviderError('box_rejected');
     const result=await this.call({operation:'probe',apiKey:this.apiKey,resource},signal);
     if(!probeResult(result,resource.marker))throw new BoxProviderError('box_invalid_response');return result;
+  }
+  async evidence(resource:ProviderResourceWithId,bundle:EvidenceBundle,signal:AbortSignal):Promise<EvidenceProbeResult>{
+    if(!providerResource(resource)||!providerId(resource.id)||!evidenceBundle(bundle)||resource.evidenceOrigin!==bundle.origin)throw new BoxProviderError('box_rejected');
+    const result=await this.call({operation:'evidence',apiKey:this.apiKey,resource,bundle},signal);
+    if(!evidenceResult(result))throw new BoxProviderError('box_invalid_response');return result;
   }
   async delete(id:string,signal:AbortSignal):Promise<void>{
     if(!providerId(id))throw new BoxProviderError('box_rejected');

@@ -4,6 +4,8 @@ import {BoxLifecycleRepository, type BoxResource} from './box.repository.ts';
 import type {BoxProvider, ProviderResource} from './box.provider.ts';
 import type {Executor} from './worker.ts';
 import {log} from '../logger.ts';
+import type {EvidenceAccessRepository,EvidenceCredential,EvidenceScope} from '../evidence/evidence.access.ts';
+import type {EvidenceCatalog} from '../evidence/evidence.catalog.ts';
 
 function identity(resource:BoxResource):ProviderResource {
   return {name:resource.name,label:resource.label,marker:resource.token};
@@ -28,27 +30,47 @@ async function cleanup(repository:BoxLifecycleRepository,provider:BoxProvider,re
   }
 }
 
-export function boxExecutor(repository:BoxLifecycleRepository,provider:BoxProvider):Executor {
+export interface EvidenceExecution {
+  origin:string;
+  access:EvidenceAccessRepository;
+  catalog(scope:EvidenceScope):Promise<EvidenceCatalog>;
+  release(scope:EvidenceScope):unknown;
+}
+export function boxExecutor(repository:BoxLifecycleRepository,provider:BoxProvider,evidence?:EvidenceExecution):Executor {
   return async(_scope,signal,claim:Claim)=>{
     const resource=await repository.reserve(claim);
     let id=resource.boxId;
     let completed=false;
+    let credential:EvidenceCredential|undefined;
     try{
       signal.throwIfAborted();
+      if(evidence)credential=await evidence.access.issue(claim);
+      const providerIdentity={...identity(resource),...(evidence?{evidenceOrigin:evidence.origin}:{})};
       if(!await repository.beginCreate(resource.token))throw new Error('Box create intent is already owned');
       // Exactly one create call follows the persisted intent. An ambiguous result
       // is reconciled by that identity, never retried as another create request.
       resource.state='creating';
-      id=await provider.create(identity(resource),signal);
+      id=await provider.create(providerIdentity,signal);
       if(!await repository.recordCreated(resource.token,id))throw new Error('Box ownership could not be persisted');
       resource.boxId=id;resource.state='created';
       log('info','investigation.box_created',{message:'Dedicated investigation Box created',investigation_id:claim.investigationId,attempt:claim.attempt,box_id:id});
-      const result=await provider.probe({...identity(resource),id},signal);
+      const result=await provider.probe({...providerIdentity,id},signal);
       signal.throwIfAborted();
       if(!await repository.recordProbe(resource.token,result))throw new Error('Box probe could not be persisted');
+      if(evidence&&credential){
+        const catalog=await evidence.catalog(credential.scope);
+        const result=await provider.evidence({...providerIdentity,id},{origin:evidence.origin,token:credential.token,investigationId:claim.investigationId,services:credential.scope.services,window:{start:credential.scope.window.start.toISOString(),end:credential.scope.window.end.toISOString()},runbooks:catalog.runbooks.map(({path,content,sha256})=>({path,content,sha256}))},signal);
+        signal.throwIfAborted();
+        if(!await evidence.access.recordResult(claim,result))throw new Error('Evidence result could not be persisted');
+      }
       completed=true;
     }finally{
-      if(!await cleanup(repository,provider,resource,id))throw new Error('Box cleanup is unconfirmed');
+      try{
+        if(evidence&&credential)await evidence.access.revoke(claim);
+      }finally{
+        if(evidence&&credential)evidence.release(credential.scope);
+        if(!await cleanup(repository,provider,resource,id))throw new Error('Box cleanup is unconfirmed');
+      }
     }
     if(!completed)throw new Error('Box probe did not complete');
   };

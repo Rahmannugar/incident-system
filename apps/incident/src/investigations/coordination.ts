@@ -70,12 +70,12 @@ export class CoordinationRepository {
   async heartbeat(claim: Claim): Promise<boolean> {
     return (await heartbeat.run({investigationId: claim.investigationId, token: claim.token}, this.pool)).length === 1;
   }
-  async finish(claim: Claim, kind: 'coordination' | 'box' = 'coordination'): Promise<boolean> {
+  async finish(claim: Claim, kind: 'coordination' | 'box' | 'evidence' = 'coordination'): Promise<boolean> {
     return this.transaction(async client => {
       await lockCoordinator.run(undefined, client);
-      const rows = await finishInvestigation.run({investigationId: claim.investigationId, token: claim.token, box: kind === 'box'}, client);
+      const rows = await finishInvestigation.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence'}, client);
       if (!rows.length) return false;
-      if (!(await finishAttempt.run({investigationId: claim.investigationId, token: claim.token, box: kind === 'box'}, client)).length) throw new Error('Owned investigation attempt is missing');
+      if (!(await finishAttempt.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence'}, client)).length) throw new Error('Owned investigation attempt is missing');
       return true;
     });
   }

@@ -48,18 +48,18 @@ RETURNING id;
 
 /* @name FinishInvestigation */
 UPDATE incidents.investigations
-SET status=CASE WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
+SET status=CASE WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
 WHERE id=:investigationId! AND status='running' AND claim_token=:token!
   AND lease_until>now() AND run_deadline>now()
   AND (NOT :box!::boolean OR EXISTS (
     SELECT 1 FROM incidents.investigation_boxes b
     WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!
-      AND b.state='deleted' AND b.probe_result IS NOT NULL
+      AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)
   ))
 RETURNING id;
 
 /* @name FinishAttempt */
-UPDATE incidents.investigation_attempts SET status=CASE WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
+UPDATE incidents.investigation_attempts SET status=CASE WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
 WHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'
 RETURNING investigation_id;
 

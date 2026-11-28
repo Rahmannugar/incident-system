@@ -67,12 +67,13 @@ logging. Killing a local child does not stop a remote Box. Remote probe commands
 use OS execution limits; deletion is independently checked through provider deleted-state metadata or404.
 
 Each probe uses the Node runtime, small resource size and an outbound domain
-allowlist containing only upstash.com. It uploads fixed code and a per-attempt
+allowlist containing upstash.com and, for evidence retrieval, the configured
+public evidence hostname. It uploads fixed code and a per-attempt
 marker, checks outbound HTTPS and remote execution timeout, and retrieves a bounded
-result. No database credential, model key, incident description, source checkout
-or fault diagnosis is uploaded. Validated probe state plus confirmed deletion is
+result. No database credential, model key or fault diagnosis is uploaded. Validated probe state plus confirmed deletion is
 required before awaiting_evidence; attempt history records box_probe_completed.
-This is a lifecycle probe, with no AI diagnosis or report. Historical awaiting_box
+The worker also performs bounded evidence retrieval before awaiting_agent; there
+is no AI diagnosis or report. Historical awaiting_box
 rows retain their earlier coordination result and are not silently requeued.
 
 The publisher and worker use their own scoped runtime environments. Operator/API
@@ -82,6 +83,41 @@ for historical investigation; alert resolution does not delete accepted work.
 
 `task run-incident` runs intake/status, `task run-incident-publisher` publishes jobs,
 and `task run-incident-worker` runs signed receipt and Box lifecycle probes, requiring
-INCIDENT_SYSTEM_BOX_API_KEY. `task check-box` verifies owned resource recovery;
+INCIDENT_SYSTEM_BOX_API_KEY and a public HTTPS evidence origin. `task check-box` verifies owned resource recovery;
 `task check-box-hosted` runs two real hosted probes and requires that key. `task check-dispatch`
 verifies real PostgreSQL ownership/recovery and Docker QStash signed delivery.
+
+## Scoped read-only evidence
+
+A separate listener on13005 exposes only fixed evidence reads. Its bearer
+credential is random, stored as aSHA256digest and scoped to one live attempt,
+incident services, activity source and evidence window. Expiry is capped at the
+attempt deadline and120seconds; rotation/revocation invalidates prior access.
+The worker revokes access before cleaning up its Box. No operator credential or
+backend/database credential is uploaded.
+
+The worker copies relevant allowlisted runbooks into the Box withSHA256 content
+identities. One immutable checkout snapshot backs its document manifest and bounded
+source reads. Source is the current checkout, with no binary-provenance or deployment
+history claim. Local/runtime, secrets and scenario ground truth are outside the
+allowlist. Retrieved text is untrusted evidence and grants no permissions.
+
+Fixed Prometheus views, scoped Loki queries and filtered Tempo spans use loopback
+backend origins. Queries cannot select arbitrary URLs or expressions. Trace reads
+require matching service/source/window logs. Backend waits, response sizes, series,
+log pages and spans are bounded; redaction removes selected credentials and unsafe
+free-form secret patterns. Stable references identify returned evidence snapshots.
+
+Hosted Boxes reach this listener through the configured HTTPS origin. Local use
+requires an HTTPS tunnel; only the evidence listener is forwarded.
+`task tunnel-evidence` starts a Cloudflare Quick Tunnel; its printed HTTPS origin
+is configured in INCIDENT_SYSTEM_INCIDENT_EVIDENCE_PUBLIC_URL. A deployed
+service can use its own HTTPS endpoint. The proxy provider carries the scoped
+token/evidence traffic; Upstash receives the uploaded runbooks and retrieved data.
+No model API receives data in this execution path. `task check-evidence` runs local
+boundary checks; `task check-evidence-hosted` explicitly runs the hosted retrieval
+check using stored commerce telemetry and the configured public origin.
+
+`task stop` terminates this checkout's service launchers and temporary evidence
+tunnel, then stops its Compose containers. The Cloudflare process forwarding
+port13005 is recognised even when started outside this checkout. Volumes and durable data are retained.

@@ -219,6 +219,7 @@ export const heartbeat = new PreparedQuery<IHeartbeatParams,IHeartbeatResult>(he
 /** 'FinishInvestigation' parameters type */
 export interface IFinishInvestigationParams {
   box: boolean;
+  evidence: boolean;
   investigationId: string;
   token: string;
 }
@@ -234,19 +235,19 @@ export interface IFinishInvestigationQuery {
   result: IFinishInvestigationResult;
 }
 
-const finishInvestigationIR: any = {"usedParamSet":{"box":true,"investigationId":true,"token":true},"params":[{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":53,"b":57},{"a":315,"b":319}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":194,"b":210},{"a":447,"b":463}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":249,"b":255},{"a":416,"b":422}]}],"statement":"UPDATE incidents.investigations\nSET status=CASE WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL\nWHERE id=:investigationId! AND status='running' AND claim_token=:token!\n  AND lease_until>now() AND run_deadline>now()\n  AND (NOT :box!::boolean OR EXISTS (\n    SELECT 1 FROM incidents.investigation_boxes b\n    WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!\n      AND b.state='deleted' AND b.probe_result IS NOT NULL\n  ))\nRETURNING id"};
+const finishInvestigationIR: any = {"usedParamSet":{"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":53,"b":62},{"a":580,"b":589}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":100,"b":104},{"a":362,"b":366}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":241,"b":257},{"a":494,"b":510}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":296,"b":302},{"a":463,"b":469}]}],"statement":"UPDATE incidents.investigations\nSET status=CASE WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL\nWHERE id=:investigationId! AND status='running' AND claim_token=:token!\n  AND lease_until>now() AND run_deadline>now()\n  AND (NOT :box!::boolean OR EXISTS (\n    SELECT 1 FROM incidents.investigation_boxes b\n    WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!\n      AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)\n  ))\nRETURNING id"};
 
 /**
  * Query generated from SQL:
  * ```
  * UPDATE incidents.investigations
- * SET status=CASE WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
+ * SET status=CASE WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
  * WHERE id=:investigationId! AND status='running' AND claim_token=:token!
  *   AND lease_until>now() AND run_deadline>now()
  *   AND (NOT :box!::boolean OR EXISTS (
  *     SELECT 1 FROM incidents.investigation_boxes b
  *     WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!
- *       AND b.state='deleted' AND b.probe_result IS NOT NULL
+ *       AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)
  *   ))
  * RETURNING id
  * ```
@@ -257,6 +258,7 @@ export const finishInvestigation = new PreparedQuery<IFinishInvestigationParams,
 /** 'FinishAttempt' parameters type */
 export interface IFinishAttemptParams {
   box: boolean;
+  evidence: boolean;
   investigationId: string;
   token: string;
 }
@@ -272,12 +274,12 @@ export interface IFinishAttemptQuery {
   result: IFinishAttemptResult;
 }
 
-const finishAttemptIR: any = {"usedParamSet":{"box":true,"investigationId":true,"token":true},"params":[{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":61,"b":65}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":178,"b":194}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":212,"b":218}]}],"statement":"UPDATE incidents.investigation_attempts SET status=CASE WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()\nWHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'\nRETURNING investigation_id"};
+const finishAttemptIR: any = {"usedParamSet":{"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":61,"b":70}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":118,"b":122}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":235,"b":251}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":269,"b":275}]}],"statement":"UPDATE incidents.investigation_attempts SET status=CASE WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()\nWHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'\nRETURNING investigation_id"};
 
 /**
  * Query generated from SQL:
  * ```
- * UPDATE incidents.investigation_attempts SET status=CASE WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
+ * UPDATE incidents.investigation_attempts SET status=CASE WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
  * WHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'
  * RETURNING investigation_id
  * ```

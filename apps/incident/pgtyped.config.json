@@ -20,6 +20,11 @@
       "mode": "sql",
       "include": "investigations/box.sql",
       "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    },
+    {
+      "mode": "sql",
+      "include": "evidence/evidence.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
     }
   ],
   "failOnError": true,

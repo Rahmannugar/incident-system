@@ -1,3 +1,4 @@
+import {evidenceBundle,evidenceResult,evidenceProbeSource} from './box.evidence.ts';
 import {Box,BoxError} from '@upstash/box';
 import {BoxProviderError,probeResult,providerId,providerResource,record,type ProviderErrorCode,type SDKRequest} from './box.provider.ts';
 
@@ -14,9 +15,10 @@ const fs=require('node:fs');
 })().catch(()=>{process.exitCode=1;});
 `;
 
-function verifyBox(box:Box):void {
+function verifyBox(box:Box,resource:{evidenceOrigin?:string}):void {
   const policy=box.networkPolicy;
-  if(box.size!=='small'||policy.mode!=='custom'||policy.allowedDomains?.length!==1||policy.allowedDomains[0]!=='upstash.com'||(policy.allowedCidrs?.length??0)!==0)throw new BoxProviderError('box_invalid_response');
+  const allowed=['upstash.com',...(resource.evidenceOrigin?[new URL(resource.evidenceOrigin).hostname]:[])];
+  if(box.size!=='small'||policy.mode!=='custom'||policy.allowedDomains?.length!==allowed.length||!allowed.every(domain=>policy.allowedDomains?.includes(domain))||(policy.allowedCidrs?.length??0)!==0)throw new BoxProviderError('box_invalid_response');
 }
 
 function request(value:unknown):SDKRequest {
@@ -26,14 +28,15 @@ function request(value:unknown):SDKRequest {
   if(!providerResource(row.resource))throw new BoxProviderError('box_rejected');
   if(row.operation==='create'||row.operation==='list')return {operation:row.operation,apiKey:row.apiKey,resource:row.resource};
   const resource=record(row.resource);
+  if(row.operation==='evidence'&&resource&&providerId(resource.id)&&evidenceBundle(row.bundle)&&row.resource.evidenceOrigin===row.bundle.origin)return {operation:'evidence',apiKey:row.apiKey,resource:{...row.resource,id:resource.id},bundle:row.bundle};
   if(row.operation==='probe'&&resource&&providerId(resource.id))return {operation:'probe',apiKey:row.apiKey,resource:{...row.resource,id:resource.id}};
   throw new BoxProviderError('box_rejected');
 }
 async function execute(input:SDKRequest):Promise<unknown>{
   const connection={apiKey:input.apiKey,enableTelemetry:false};
   if(input.operation==='create'){
-    const box=await Box.create({...connection,name:input.resource.name,labels:[input.resource.label],runtime:'node',size:'small',timeout:20000,networkPolicy:{mode:'custom',allowedDomains:['upstash.com']}});
-    if(!providerId(box.id))throw new BoxProviderError('box_invalid_response');verifyBox(box);return box.id;
+    const box=await Box.create({...connection,name:input.resource.name,labels:[input.resource.label],runtime:'node',size:'small',timeout:20000,networkPolicy:{mode:'custom',allowedDomains:['upstash.com',...(input.resource.evidenceOrigin?[new URL(input.resource.evidenceOrigin).hostname]:[])]}});
+    if(!providerId(box.id))throw new BoxProviderError('box_invalid_response');verifyBox(box,input.resource);return box.id;
   }
   if(input.operation==='list'){
     const boxes:unknown=await Box.list({...connection,label:input.resource.label});
@@ -65,10 +68,24 @@ async function execute(input:SDKRequest):Promise<unknown>{
     }
     throw new BoxProviderError('box_unavailable');
   }
+  if(input.operation==='evidence'){
+    const box=await Box.get(input.resource.id,{...connection,timeout:55000});
+    verifyBox(box,input.resource);
+    await box.files.write({path:'/workspace/home/evidence-access.json',content:JSON.stringify(input.bundle)});
+    const directory=await box.exec.command('timeout -k 1s 3s mkdir -p /workspace/home/runbooks');
+    if(directory.status!=='completed'||directory.exitCode!==0)throw new BoxProviderError('box_unavailable');
+    for(const book of input.bundle.runbooks)await box.files.write({path:'/workspace/home/'+book.path,content:book.content});
+    await box.files.write({path:'/workspace/home/evidence-probe.cjs',content:evidenceProbeSource});
+    const run=await box.exec.command('timeout -k 2s 50s node /workspace/home/evidence-probe.cjs');
+    if(run.status!=='completed'||run.exitCode!==0)throw new BoxProviderError('box_unavailable');
+    const raw=await box.files.read('/workspace/home/evidence-result.json',{length:8192});
+    let result:unknown;try{result=JSON.parse(raw);}catch{throw new BoxProviderError('box_invalid_response');}
+    if(!evidenceResult(result))throw new BoxProviderError('box_invalid_response');return result;
+  }
   if(input.operation!=='probe')throw new BoxProviderError('box_rejected');
   const box=await Box.get(input.resource.id,{...connection,timeout:20000});
   if(box.id!==input.resource.id)throw new BoxProviderError('box_invalid_response');
-  verifyBox(box);
+  verifyBox(box,input.resource);
   await box.files.write({path:'/workspace/home/marker.txt',content:input.resource.marker});
   await box.files.write({path:'/workspace/home/probe.cjs',content:probeSource});
   const run=await box.exec.command('timeout -k 2s 10s node /workspace/home/probe.cjs');

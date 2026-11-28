@@ -19,10 +19,11 @@ Read an incident, observed evidence window and associated investigation ID.
 GET /incidents/{id}
 
 Read persisted investigation status, coordination attempt count and error category.
-States are `queued`, `running`, `awaiting_box`, `awaiting_evidence` and `failed`.
+States are `queued`, `running`, `awaiting_box`, `awaiting_evidence`, `awaiting_agent` and `failed`.
 `awaiting_box` records the earlier local coordination probe. `awaiting_evidence`
-means a Box lifecycle probe completed and deletion was confirmed. Neither state
-means an AI investigation ran or a report exists.
+means a Box lifecycle probe completed and deletion was confirmed. `awaiting_agent`
+means scoped evidence retrieval completed and its Box was deleted. These states
+do not mean an AI investigation ran or a report exists.
 GET /investigations/{id}
 
 Check whether the HTTP process responds.
@@ -47,3 +48,32 @@ destination. Operator and Grafana bearer credentials do not authorize job delive
 A204 acknowledges receipt, not completed coordination or investigation. Replay of
 the same job is safe; conflicting job identity/body returns409, invalid signatures
 401 and unavailable receipt storage503. Worker health uses the same live/ready paths.
+
+The evidence listener uses loopback port13005 and an investigation-specific bearer
+token. Tokens expire within120seconds, require a live owned attempt and are revoked
+after use. Operator, Grafana and QStash credentials do not grant evidence access.
+
+Read fixed metric views for a scoped service and optional narrower time window.
+`kind`: request_errors, request_latency, outbox_depth or outbox_age.
+GET /investigations/{id}/evidence/metrics?service=payment&kind=request_errors
+
+Read bounded structured logs. `limit` is1–100; `cursor` continues the same window.
+GET /investigations/{id}/evidence/logs?service=payment&limit=50
+
+Read scoped spans after matching logs establish trace source/window ownership.
+GET /investigations/{id}/evidence/traces/{traceId}
+
+Read historical collection/heartbeat measurements for a scoped service.
+GET /investigations/{id}/evidence/health?service=payment
+
+Read document paths, content hashes and source/deployment availability.
+GET /investigations/{id}/evidence/manifest
+
+Read an exact allowlisted document from the attempt's checkout snapshot.
+GET /investigations/{id}/evidence/source?path=runbooks/payment-timeouts.md
+
+Evidence responses mark content untrusted and are limited to32KiB. Metric/log
+queries accept ISO `start` and `end` together, within the authorised window.
+Arbitrary backend queries, URLs and filesystem paths are rejected. Missing/expired
+credentials return401, forbidden scope403, unavailable documents/traces404,
+invalid queries400 and oversized evidence413.

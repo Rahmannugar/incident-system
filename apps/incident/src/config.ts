@@ -60,3 +60,11 @@ export function incidentBoxConfig():{apiKey:string} {
   if(apiKey.trim()!==apiKey||apiKey.length<16)throw new ConfigurationError('INCIDENT_SYSTEM_BOX_API_KEY is invalid');
   return {apiKey};
 }
+
+export function incidentEvidenceConfig(){
+  const endpoint=new URL('http://'+address('INCIDENT_SYSTEM_INCIDENT_EVIDENCE_HTTP_ADDRESS','127.0.0.1:13005'));
+  const publicURL=required('INCIDENT_SYSTEM_INCIDENT_EVIDENCE_PUBLIC_URL');
+  const origin=new URL(publicURL);
+  if(origin.protocol!=='https:'||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||!origin.hostname.includes('.')||/^[\d.]+$/.test(origin.hostname)||origin.hostname.endsWith('.localhost'))throw new ConfigurationError('Evidence public URL must be a public HTTPS origin');
+  return {host:endpoint.hostname.replace(/^\[|\]$/g,''),port:Number(endpoint.port||80),origin:origin.origin,backends:{prometheus:'http://127.0.0.1:19090',loki:'http://127.0.0.1:13100',tempo:'http://127.0.0.1:13200'}};
+}

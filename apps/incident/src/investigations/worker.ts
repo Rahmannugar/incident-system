@@ -6,13 +6,13 @@ import {CoordinationRepository, type Claim, type InvestigationScope} from './coo
 // The coordination adapter only checks that a durable claim has bounded owned scope.
 // It does not provision a Box, query external evidence, diagnose or create a report.
 export type Executor = (scope: InvestigationScope, signal: AbortSignal, claim: Claim) => Promise<void>;
-export interface WorkerOptions {kind?: 'coordination' | 'box'; deadlineSeconds?: number;}
+export interface WorkerOptions {kind?: 'coordination' | 'box' | 'evidence'; deadlineSeconds?: number;}
 export const coordinationProbe: Executor = async (scope, signal) => {
   signal.throwIfAborted();
   if (!scope.services.length || scope.window.end <= scope.window.start || scope.window.end.getTime() - scope.window.start.getTime() > 6*3600000) throw new Error('Invalid bounded investigation scope');
 };
 
-async function coordinate(repository: CoordinationRepository, executor: Executor, claim: Claim, stopping: AbortSignal, kind: 'coordination' | 'box') {
+async function coordinate(repository: CoordinationRepository, executor: Executor, claim: Claim, stopping: AbortSignal, kind: 'coordination' | 'box' | 'evidence') {
   const controller = new AbortController();
   const stop = () => controller.abort();
   stopping.addEventListener('abort', stop, {once: true});
@@ -34,7 +34,7 @@ async function coordinate(repository: CoordinationRepository, executor: Executor
       await executor(scope, controller.signal, claim);
       controller.signal.throwIfAborted();
       const applied = await repository.finish(claim, kind);
-      log(applied ? 'info' : 'warn', applied ? kind === 'box' ? 'investigation.awaiting_evidence' : 'investigation.awaiting_box' : 'investigation.claim_lost', {message: applied ? kind === 'box' ? 'Box lifecycle probe completed and resource deleted; investigation is awaiting evidence access' : 'Coordination probe completed; investigation is awaiting a Box' : 'Investigation claim no longer belongs to this worker', investigation_id: claim.investigationId, incident_id: claim.incidentId, attempt: claim.attempt});
+      log(applied ? 'info' : 'warn', applied ? kind === 'evidence' ? 'investigation.awaiting_agent' : kind === 'box' ? 'investigation.awaiting_evidence' : 'investigation.awaiting_box' : 'investigation.claim_lost', {message: applied ? kind === 'evidence' ? 'Scoped Box evidence retrieval completed and resource deleted; investigation is awaiting an agent' : kind === 'box' ? 'Box lifecycle probe completed and resource deleted; investigation is awaiting evidence access' : 'Coordination probe completed; investigation is awaiting a Box' : 'Investigation claim no longer belongs to this worker', investigation_id: claim.investigationId, incident_id: claim.incidentId, attempt: claim.attempt});
     });
   } catch {
     const code = stopping.aborted ? 'worker_stopped' : Date.now() >= claim.deadline.getTime() ? 'execution_timeout' : 'execution_failed';
@@ -48,7 +48,7 @@ async function coordinate(repository: CoordinationRepository, executor: Executor
 }
 
 export async function runWorker(repository: CoordinationRepository, executor: Executor, signal: AbortSignal, options: WorkerOptions = {}): Promise<void> {
-  const kind=options.kind ?? 'coordination',deadlineSeconds=options.deadlineSeconds ?? (kind === 'box' ? 120 : 10);
+  const kind=options.kind ?? 'coordination',deadlineSeconds=options.deadlineSeconds ?? (kind !== 'coordination' ? 120 : 10);
   if(!Number.isInteger(deadlineSeconds)||deadlineSeconds<10||deadlineSeconds>300)throw new Error('Worker deadline must be between10 and300 seconds');
   const active = new Set<Promise<void>>();
   try {

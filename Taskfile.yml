@@ -125,7 +125,7 @@ tasks:
     desc: Compile and run persistence and service integration tests
     cmds:
       - node node_modules/typescript/bin/tsc
-      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
+      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
 
   build:
     desc: Compile TypeScript and Go services
@@ -213,6 +213,31 @@ tasks:
     cmds:
       - node node_modules/typescript/bin/tsc
       - node --env-file-if-exists=.env --test dist/apps/incident/test/box.integration.test.js
+
+  tunnel-evidence:
+    desc: Expose the scoped evidence listener through a temporary Cloudflare HTTPS tunnel
+    cmds:
+      - cloudflared tunnel --url http://{{.INCIDENT_SYSTEM_INCIDENT_EVIDENCE_HTTP_ADDRESS | default "127.0.0.1:13005"}}
+
+  check-evidence:
+    desc: Verify scoped read-only evidence access and repository snapshots
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js
+
+  check-evidence-hosted:
+    desc: Verify a hosted Box reads scoped local telemetry through the configured HTTPS endpoint
+    env:
+      INCIDENT_SYSTEM_EVIDENCE_HOSTED_CHECK: 'true'
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/evidence.hosted.test.js
+
+  stop:
+    desc: Stop this project's native processes and containers while preserving data
+    cmds:
+      - node --experimental-strip-types scripts/stop.ts
+      - docker compose --profile observability --profile test stop
 
   run-incident:
     desc: Run Incident intake and status APIs
