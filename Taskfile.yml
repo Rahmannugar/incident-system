@@ -76,6 +76,7 @@ tasks:
       - bin/tern migrate -c apps/order/tern.conf -m apps/order/internal/orders/migrations
       - bin/tern migrate -c apps/payment/tern.conf -m apps/payment/src/payments/migrations
       - bin/tern migrate -c apps/notification/tern.conf -m apps/notification/src/notifications/migrations
+      - bin/tern migrate -c apps/incident/tern.conf -m apps/incident/src/incidents/migrations
 
   migrate:database:
     desc: Apply SQL acceptance schema migrations
@@ -91,6 +92,7 @@ tasks:
       - node --experimental-strip-types --env-file-if-exists=.env apps/identity/scripts/generate.ts
       - node --experimental-strip-types --env-file-if-exists=.env apps/payment/scripts/generate.ts
       - node --experimental-strip-types --env-file-if-exists=.env apps/notification/scripts/generate.ts
+      - node --experimental-strip-types --env-file-if-exists=.env apps/incident/scripts/generate.ts
       - task: generate:order
 
   generate:order:
@@ -123,7 +125,7 @@ tasks:
     desc: Compile and run persistence and service integration tests
     cmds:
       - node node_modules/typescript/bin/tsc
-      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
+      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
 
   build:
     desc: Compile TypeScript and Go services
@@ -181,6 +183,32 @@ tasks:
     desc: Publish leased Order outbox batches to Notification through QStash
     cmds:
       - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts order publish
+
+  run-incident:
+    desc: Run Incident intake and status APIs
+    cmds:
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts incident
+
+  scenario:payment-timeout:
+    desc: Demonstrate and reset Payment read timeouts
+    cmds:
+      - task: build
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/observability.ts ready
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/scenarios.ts payment-timeout
+
+  scenario:outbox-delay:
+    desc: Demonstrate and reset delayed Order event delivery
+    cmds:
+      - task: build
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/observability.ts ready
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/scenarios.ts outbox-delay
+
+  scenario:all:
+    desc: Verify both incident scenarios and reset their fixtures
+    cmds:
+      - task: build
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/observability.ts ready
+      - node --experimental-strip-types --env-file-if-exists=.env scripts/scenarios.ts all
 
   run-notification:
     desc: Run the signed Notification receiver and simulated email provider

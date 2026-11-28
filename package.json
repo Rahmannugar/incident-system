@@ -37,6 +37,7 @@
   "workspaces": [
     "apps/identity",
     "apps/payment",
-    "apps/notification"
+    "apps/notification",
+    "apps/incident"
   ]
 }

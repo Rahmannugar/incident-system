@@ -1,8 +1,8 @@
-import {constants, closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync} from 'node:fs';
-import {resolve} from 'node:path';
-import type {ServiceName} from './services.ts';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { ServiceName } from './services.ts';
 
-const fields = new Set(['operation', 'request_id', 'trace_id', 'span_id', 'order_id', 'payment_id', 'event_id', 'provider_event_id', 'status', 'code', 'duration_ms', 'applied', 'duplicate', 'claimed', 'acknowledged', 'published', 'exhausted', 'dependency', 'port', 'http_port', 'message', 'error_type', 'error_code', 'error_message', 'sqlstate', 'outcome', 'outcome_reason', 'retryable', 'attempt', 'provider', 'provider_message_id', 'sku', 'quantity', 'reservation_state', 'event_type']);
+const fields = new Set(['operation', 'request_id', 'trace_id', 'span_id', 'order_id', 'payment_id', 'event_id', 'provider_event_id', 'status', 'code', 'duration_ms', 'applied', 'duplicate', 'claimed', 'acknowledged', 'published', 'exhausted', 'dependency', 'port', 'http_port', 'message', 'error_type', 'error_code', 'error_message', 'sqlstate', 'outcome', 'outcome_reason', 'retryable', 'attempt', 'provider', 'provider_message_id', 'sku', 'quantity', 'reservation_state', 'event_type', 'incident_id', 'investigation_id', 'alerts_received']);
 export function capturedLog(line: string, service: ServiceName, role: 'server' | 'publisher' = 'server', source: 'application' | 'integration' = 'application'): string | undefined {
   let value: unknown; try {value = JSON.parse(line);} catch {return undefined;}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;

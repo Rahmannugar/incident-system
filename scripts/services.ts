@@ -1,21 +1,21 @@
-import {logCapture} from './log-capture.ts';
-import {spawn} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
-import {resolve} from 'node:path';
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { logCapture } from './log-capture.ts';
 
-export type ServiceName = 'identity' | 'gateway' | 'order' | 'inventory' | 'payment' | 'notification';
+export type ServiceName = 'identity' | 'gateway' | 'order' | 'inventory' | 'payment' | 'notification' | 'incident';
 
 export function serviceEnvironment(service: ServiceName, overrides: NodeJS.ProcessEnv = {}, role: 'server' | 'publisher' = 'server'): NodeJS.ProcessEnv {
   const source = {...process.env, ...overrides};
   const env: NodeJS.ProcessEnv = {};
   const shared = new Set(['PATH', 'TZ', 'LANG', 'INCIDENT_SYSTEM_TELEMETRY_ENABLED', 'INCIDENT_SYSTEM_TELEMETRY_OTLP_ENDPOINT', 'INCIDENT_SYSTEM_TELEMETRY_CONSOLE', 'INCIDENT_SYSTEM_TELEMETRY_SOURCE', 'INCIDENT_SYSTEM_TELEMETRY_METRICS_ENDPOINT']);
-  if (service !== 'identity' && service !== 'payment' && service !== 'notification') shared.add('GODEBUG');
+  if (service !== 'identity' && service !== 'payment' && service !== 'notification' && service !== 'incident') shared.add('GODEBUG');
   if (service === 'gateway' || service === 'payment') shared.add('INCIDENT_SYSTEM_INVENTORY_SERVICE_TOKEN');
   if (service === 'gateway') {
     for (const name of ['INCIDENT_SYSTEM_PAYMENT_SERVICE_TOKEN', 'INCIDENT_SYSTEM_ORDER_SERVICE_TOKEN', 'INCIDENT_SYSTEM_QSTASH_MODE', 'INCIDENT_SYSTEM_CALLBACK_BASE_URL']) shared.add(name);
     if (source.INCIDENT_SYSTEM_QSTASH_MODE !== 'local') {shared.add('INCIDENT_SYSTEM_QSTASH_CURRENT_SIGNING_KEY'); shared.add('INCIDENT_SYSTEM_QSTASH_NEXT_SIGNING_KEY');}
   }
-  if (service === 'identity' || service === 'order' || service === 'payment' || service === 'notification') {
+  if (service === 'identity' || service === 'order' || service === 'payment' || service === 'notification' || service === 'incident') {
     for (const name of ['HOST', 'PORT', 'SSL_MODE']) shared.add(`INCIDENT_SYSTEM_DATABASE_${name}`);
   }
   if (role === 'publisher') {
@@ -39,7 +39,7 @@ export function serviceEnvironment(service: ServiceName, overrides: NodeJS.Proce
 
 function run(service: ServiceName): void {
   const role = (service === 'payment' || service === 'order') && process.argv[3] === 'publish' ? 'publisher' : 'server';
-  const nodeService = service === 'identity' || service === 'payment' || service === 'notification';
+  const nodeService = service === 'identity' || service === 'payment' || service === 'notification' || service === 'incident';
   const command = nodeService ? process.execPath : resolve(`bin/${service}${role === 'publisher' ? '-publisher' : ''}`);
   const args = nodeService ? [`dist/apps/${service}/src/${role === 'publisher' ? 'publisher' : 'main'}.js`] : role === 'publisher' ? [] : process.argv.slice(3);
   let capture: ReturnType<typeof logCapture> | undefined;
@@ -62,6 +62,6 @@ function run(service: ServiceName): void {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const service = process.argv[2];
-  if (service !== 'identity' && service !== 'gateway' && service !== 'order' && service !== 'inventory' && service !== 'payment' && service !== 'notification') throw new Error('Choose identity, gateway, order, inventory, payment, or notification');
+  if (service !== 'identity' && service !== 'gateway' && service !== 'order' && service !== 'inventory' && service !== 'payment' && service !== 'notification' && service !== 'incident') throw new Error('Choose identity, gateway, order, inventory, payment, notification, or incident');
   run(service);
 }

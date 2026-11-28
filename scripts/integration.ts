@@ -44,7 +44,7 @@ export async function start(service: ServiceName, env: NodeJS.ProcessEnv, childr
         if (service === 'payment' && record.event === 'payment.started' && typeof record.port === 'number' && typeof record.http_port === 'number') {
           clearTimeout(timer); resolve({process: running, address: `127.0.0.1:${record.port}`, httpAddress: `127.0.0.1:${record.http_port}`});
         }
-        if ((service === 'identity' || service === 'notification') && record.event === `${service}.started` && typeof record.port === 'number') {
+        if ((service === 'identity' || service === 'notification' || service === 'incident') && record.event === `${service}.started` && typeof record.port === 'number') {
           clearTimeout(timer); resolve({process: running, address: `127.0.0.1:${record.port}`});
         }
         if (service !== 'identity' && record.msg === `${service}.started` && typeof record.address === 'string') {

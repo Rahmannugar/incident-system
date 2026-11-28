@@ -25,6 +25,7 @@
     "packages/qstash/**/*.ts",
     "apps/gateway/test/**/*.ts",
     "apps/notification/**/*.ts",
+    "apps/incident/**/*.ts",
     "packages/telemetry/ts/**/*.ts"
   ]
 }

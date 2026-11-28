@@ -58,8 +58,8 @@ export async function verifyAlertConfiguration() {
     assert.equal(rule.noDataState, 'OK'); assert.equal(rule.execErrState, 'Error');
     assert.equal(rule.condition, 'B');
     const notification = object(rule.notification_settings ?? rule.notificationSettings);
-    assert.equal(notification.receiver, 'empty', 'Local verification must use the empty receiver');
-    assert.deepEqual(notification.mute_time_intervals, ['incident-system-local-no-notifications']);
+    assert.equal(notification.receiver, 'incident-system-intake');
+    assert.ok(!notification.mute_time_intervals || Array.isArray(notification.mute_time_intervals) && notification.mute_time_intervals.length===0);
     const annotations = object(rule.annotations);
     assert.ok(typeof annotations.summary === 'string' && annotations.summary.length > 10);
     assert.ok(typeof annotations.description === 'string' && annotations.description.length > 10);

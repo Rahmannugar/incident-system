@@ -117,8 +117,10 @@ The Incident System folder provisions two Grafana-managed rules, evaluated every
 Both group by service and activity source and require a recent process heartbeat.
 No data from stopped local services is OK; query failures remain evaluation errors.
 These are local demonstration thresholds. They do not assert consumer completion
-or dependency readiness. Notifications are muted all day and use Grafana's empty
-receiver; no email or webhook destination is configured.
+or dependency readiness. Notifications go to Incident Service through the project-owned webhook contact,
+with a dedicated bearer credential supplied from the environment. Grouping uses
+alert/service/source labels; firing and resolution observations share a lifecycle.
+The local target is host.docker.internal:3003. No email or chat provider is used.
 
 `task check-alerting` uses the real disposable order flow to observe both rules
 firing and returning to normal after service recovery and queue drain. Grafana's

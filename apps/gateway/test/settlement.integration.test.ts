@@ -1,3 +1,4 @@
+import {beginScenario, selectedScenario} from '../../../scripts/scenarios.ts';
 import {verifyAlertConfiguration, awaitAlertState} from '../../../scripts/alerting-check.ts';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -29,11 +30,14 @@ async function until(check:()=>Promise<boolean>, message:string) {
   for(let i=0;i<150;i++){if(await check())return;await delay(100);}assert.fail(message);
 }
 
-test('QStash payment-to-order-to-email delivery preserves durable acknowledgement and retry recovery', {timeout:process.env.INCIDENT_SYSTEM_VERIFY_ALERTING==='true'?360000:process.env.INCIDENT_SYSTEM_VERIFY_OBSERVABILITY==='true'?180000:120000},async()=>{
-  const verifyAlerts=process.env.INCIDENT_SYSTEM_VERIFY_ALERTING==='true';
+test('QStash payment-to-order-to-email delivery preserves durable acknowledgement and retry recovery', {timeout:process.env.INCIDENT_SYSTEM_VERIFY_ALERTING==='true'||process.env.INCIDENT_SYSTEM_SCENARIO!==undefined?360000:process.env.INCIDENT_SYSTEM_VERIFY_OBSERVABILITY==='true'?180000:120000},async()=>{
+  const scenario=selectedScenario();
+  const verifyAlerts=process.env.INCIDENT_SYSTEM_VERIFY_ALERTING==='true' || scenario!==undefined;
+  const paymentFault=verifyAlerts && scenario!=='outbox-delay';
+  const outboxFault=verifyAlerts && scenario!=='payment-timeout';
   if(verifyAlerts)await verifyAlertConfiguration();
   const metricsStarted=Date.now()/1000;
-  const verifyMetrics=process.env.INCIDENT_SYSTEM_VERIFY_OBSERVABILITY==='true';
+  const verifyMetrics=process.env.INCIDENT_SYSTEM_VERIFY_OBSERVABILITY==='true' || scenario!==undefined;
   const liveMetric = (expression:string) => `(${expression}) and on(job,instance) (incident_system_process_heartbeat_seconds{source="integration"} >= ${metricsStarted})`;
   const fixture=randomUUID().replaceAll('-','');
   const traceID=randomUUID().replaceAll('-','');
@@ -209,26 +213,34 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
     const publicationSettings={INCIDENT_SYSTEM_ORDER_DATABASE_NAME:orderDatabase,INCIDENT_SYSTEM_QSTASH_MODE:'local',INCIDENT_SYSTEM_QSTASH_LOCAL_URL:`http://127.0.0.1:${qstashPort}`,INCIDENT_SYSTEM_NOTIFICATION_CALLBACK_BASE_URL:callbackBase};
     const scoped=serviceEnvironment('order',publicationSettings,'publisher');
     assert.equal(scoped.INCIDENT_SYSTEM_ORDER_SERVICE_TOKEN,undefined);assert.equal(scoped.INCIDENT_SYSTEM_NOTIFICATION_DATABASE_PASSWORD,undefined);assert.equal(scoped.INCIDENT_SYSTEM_QSTASH_CURRENT_SIGNING_KEY,undefined);
-    if(verifyMetrics)await orderDB.query(verifyAlerts ? "UPDATE orders.outbox SET available_at=now()+interval '3 minutes' WHERE published_at IS NULL" : "UPDATE orders.outbox SET available_at=now()+interval '1 minute' WHERE published_at IS NULL");
+    const delayOutbox=verifyMetrics && scenario!=='payment-timeout';
+    const outboxScenario=scenario && outboxFault ? beginScenario('outbox-delay',traceID) : undefined;
+    let paymentScenario:ReturnType<typeof beginScenario>|undefined;
+    if(delayOutbox)await orderDB.query(outboxFault ? "UPDATE orders.outbox SET available_at=now()+interval '3 minutes' WHERE published_at IS NULL" : "UPDATE orders.outbox SET available_at=now()+interval '1 minute' WHERE published_at IS NULL");
     const orderPublisher=await start('order',publicationSettings,children,'publisher');
     if(verifyMetrics){
-      await awaitMetric(liveMetric('incident_system_outbox_pending{service_name="order",source="integration"} == 4'),'four pending final-order events');
-      await awaitMetric(liveMetric('incident_system_outbox_oldest_seconds{service_name="order",source="integration"} > 0'),'oldest pending-event age');
-      if(verifyAlerts){
-        // Observe both real symptoms together, then restore the same processes
-        // and release the actual queued events. No telemetry samples are forged.
-        const blocker=await paymentDB.connect();
-        try{
-          await blocker.query('BEGIN');
-          await blocker.query('LOCK TABLE payments.attempts IN ACCESS EXCLUSIVE MODE');
-          await Promise.all([
-            awaitAlertState('service_errors','firing','gateway',{drive:async()=>{assert.ok((await request(`/orders/${confirmed.id}/payment`,token)).status>=500);}}),
-            awaitAlertState('outbox_stalled','firing','order'),
-          ]);
-        }finally{await blocker.query('ROLLBACK');blocker.release();}
-        await until(async()=>(await request(`/orders/${confirmed.id}/payment`,token)).status===200,'Payment did not recover after alert verification');
+      if(delayOutbox){
+        await awaitMetric(liveMetric('incident_system_outbox_pending{service_name="order",source="integration"} == 4'),'four pending final-order events');
+        await awaitMetric(liveMetric('incident_system_outbox_oldest_seconds{service_name="order",source="integration"} > 0'),'oldest pending-event age');
       }
-      await orderDB.query('UPDATE orders.outbox SET available_at=now() WHERE published_at IS NULL');
+      if(verifyAlerts){
+        // Observe the selected real symptoms, then restore database reads
+        // and release the actual queued events. No telemetry samples are forged.
+        if(paymentFault){
+          paymentScenario=scenario ? beginScenario('payment-timeout',traceID) : undefined;
+          const blocker=await paymentDB.connect();
+          try{
+            await blocker.query('BEGIN');
+            await blocker.query('LOCK TABLE payments.attempts IN ACCESS EXCLUSIVE MODE');
+            await Promise.all([
+              awaitAlertState('service_errors','firing','gateway',{drive:async()=>{assert.ok((await request(`/orders/${confirmed.id}/payment`,token)).status>=500);}}),
+              ...(outboxFault ? [awaitAlertState('outbox_stalled','firing','order')] : []),
+            ]);
+          }finally{try{await blocker.query('ROLLBACK');}finally{blocker.release();}}
+          await until(async()=>(await request(`/orders/${confirmed.id}/payment`,token)).status===200,'Payment did not recover after alert verification');
+        }else if(outboxFault){await awaitAlertState('outbox_stalled','firing','order');}
+      }
+      if(delayOutbox)await orderDB.query('UPDATE orders.outbox SET available_at=now() WHERE published_at IS NULL');
     }
     await until(async()=>(await notificationDB.query("SELECT count(*)::int AS count FROM notifications.deliveries WHERE status='sent'")).rows[0].count===4,'Final-order mock emails did not complete');
     // A later finalization must wake the already-running publisher, not rely on startup.
@@ -250,9 +262,10 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
     if(verifyMetrics){
       await awaitMetric(liveMetric('incident_system_outbox_pending{service_name="order",source="integration"} == 0'),'drained Order backlog');
       if(verifyAlerts)await Promise.all([
-        awaitAlertState('service_errors','normal','gateway',{drive:async()=>{assert.equal((await request(`/orders/${confirmed.id}/payment`,token)).status,200);},recovered:async()=>true}),
-        awaitAlertState('outbox_stalled','normal','order',{recovered:async()=>(await orderDB.query('SELECT count(*)::int AS count FROM orders.outbox WHERE published_at IS NULL')).rows[0].count===0}),
+        ...(paymentFault ? [awaitAlertState('service_errors','normal','gateway',{drive:async()=>{assert.equal((await request(`/orders/${confirmed.id}/payment`,token)).status,200);}})] : []),
+        ...(outboxFault ? [awaitAlertState('outbox_stalled','normal','order',{recovered:async()=>(await orderDB.query('SELECT count(*)::int AS count FROM orders.outbox WHERE published_at IS NULL')).rows[0].count===0})] : []),
       ]);
+      paymentScenario?.finish();outboxScenario?.finish();
       await verifyStoredMetrics(metricsStarted,[token,email,confirmed.id,confirmed.paymentId,...captures.map(row=>row.signature)]);
     }
     await stop(orderPublisher.process);

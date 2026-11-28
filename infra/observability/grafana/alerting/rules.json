@@ -90,15 +90,15 @@
           },
           "isPaused": false,
           "notification_settings": {
-            "receiver": "empty",
+            "receiver": "incident-system-intake",
             "group_by": [
               "alertname",
               "service_name",
               "source"
             ],
-            "mute_time_intervals": [
-              "incident-system-local-no-notifications"
-            ]
+            "group_wait": "0s",
+            "group_interval": "10s",
+            "repeat_interval": "5m"
           }
         },
         {
@@ -184,33 +184,16 @@
           },
           "isPaused": false,
           "notification_settings": {
-            "receiver": "empty",
+            "receiver": "incident-system-intake",
             "group_by": [
               "alertname",
               "service_name",
               "source"
             ],
-            "mute_time_intervals": [
-              "incident-system-local-no-notifications"
-            ]
+            "group_wait": "0s",
+            "group_interval": "10s",
+            "repeat_interval": "5m"
           }
-        }
-      ]
-    }
-  ],
-  "muteTimes": [
-    {
-      "orgId": 1,
-      "name": "incident-system-local-no-notifications",
-      "time_intervals": [
-        {
-          "times": [
-            {
-              "start_time": "00:00",
-              "end_time": "24:00"
-            }
-          ],
-          "location": "UTC"
         }
       ]
     }

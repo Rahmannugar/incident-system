@@ -1,0 +1,14 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: incident-system-intake
+    receivers:
+      - uid: incident-system-intake
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://host.docker.internal:3003/webhooks/grafana
+          httpMethod: POST
+          maxAlerts: '10'
+          authorization_scheme: Bearer
+          authorization_credentials: $INCIDENT_SYSTEM_INCIDENT_WEBHOOK_TOKEN
