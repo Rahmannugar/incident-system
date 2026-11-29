@@ -63,16 +63,18 @@ exposes undeleted resource count and the latest unresolved cleanup category;
 structured cleanup-pending logs identify the investigation and attempt.
 
 The pinned official TypeScript SDK runs in short-lived child processes so static
-SDK calls cannot wait indefinitely in the worker. Those children receive only the
-Box key and fixed operation arguments, with bounded IPC results and no SDK output
-logging. Killing a local child does not stop a remote Box. Remote probe commands
+SDK calls cannot wait indefinitely in the worker. Children receive the Box key
+and validated operation inputs; agent creation also receives the OpenAI model
+and provider key. IPC results are bounded and SDK output is not logged. Killing
+a local child does not stop a remote Box. Remote probe commands
 use OS execution limits; deletion is independently checked through provider deleted-state metadata or404.
 
 Each probe uses the Node runtime, small resource size and an outbound domain
 allowlist containing upstash.com and, for evidence retrieval, the configured
 public evidence hostname. It uploads fixed code and a per-attempt
 marker, checks outbound HTTPS and remote execution timeout, and retrieves a bounded
-result. No database credential, model key or fault diagnosis is uploaded. Validated probe state plus confirmed deletion is
+result. Probe files contain no database credentials or fault diagnosis. Validated
+probe state plus confirmed deletion is
 required before awaiting_evidence; attempt history records box_probe_completed.
 The worker also performs bounded evidence retrieval before awaiting_agent; the built-in Codex harness then investigates and returns a validated report. Historical awaiting_box
 rows retain their earlier coordination result and are not silently requeued.
@@ -83,9 +85,11 @@ claim tokens and lease fields. Existing resolved incidents can retain queued int
 for historical investigation; alert resolution does not delete accepted work.
 
 `task run-incident` runs intake/status, `task run-incident-publisher` publishes jobs,
-and `task run-incident-worker` runs signed receipt and Box lifecycle probes, requiring
-INCIDENT_SYSTEM_BOX_API_KEY and a public HTTPS evidence origin. `task check-box` verifies owned resource recovery;
-`task check-box-hosted` runs two real hosted probes and requires that key. `task check-dispatch`
+and `task run-incident-worker` runs signed receipt, scoped evidence access and
+Codex investigations. It requires INCIDENT_SYSTEM_BOX_API_KEY,
+INCIDENT_SYSTEM_OPENAI_API_KEY and a public HTTPS evidence origin. `task check-box`
+verifies owned resource recovery; `task check-box-hosted` runs two real hosted
+probes and requires the Box key. `task check-dispatch`
 verifies real PostgreSQL ownership/recovery and Docker QStash signed delivery.
 
 ## Scoped read-only evidence
@@ -115,8 +119,8 @@ requires an HTTPS tunnel; only the evidence listener is forwarded.
 is configured in INCIDENT_SYSTEM_INCIDENT_EVIDENCE_PUBLIC_URL. A deployed
 service can use its own HTTPS endpoint. The proxy provider carries the scoped
 token/evidence traffic; Upstash receives the uploaded runbooks and retrieved data.
-No model API receives data in this execution path. `task check-evidence` runs local
-boundary checks; `task check-evidence-hosted` explicitly runs the hosted retrieval
+The standalone hosted evidence check does not invoke a model.
+`task check-evidence` runs local boundary checks; `task check-evidence-hosted` explicitly runs the hosted retrieval
 check using stored commerce telemetry and the configured public origin.
 
 `task stop` terminates this checkout's service launchers and temporary evidence

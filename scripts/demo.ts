@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { incidentDatabaseConfig } from '../apps/incident/src/config.ts';
 import { serviceEnvironment, type ProcessRole } from './services.ts';
+import {displayReports} from './demo-report.ts';
 
 const processes:ChildProcess[]=[];
 const cancellation=new AbortController();
@@ -59,6 +60,7 @@ async function main(){
   let admin:Pool|undefined,pool:Pool|undefined,created=false,pending=false,completed=false;
   try{
     await run('docker',['compose','up','-d','--wait','postgres']);
+    await run('docker',['compose','run','--rm','--no-deps','observability-storage']);
     await run('docker',['compose','--profile','observability','up','-d','tempo','loki','otel-collector','prometheus','grafana','qstash']);
     await run(process.execPath,['--experimental-strip-types','scripts/observability.ts','ready']);
     admin=new Pool({...config,user:'postgres',database:'postgres',password:process.env.INCIDENT_SYSTEM_DATABASE_ADMIN_PASSWORD,max:1});
@@ -110,6 +112,7 @@ async function main(){
     for(const key of [process.env.INCIDENT_SYSTEM_BOX_API_KEY,process.env.INCIDENT_SYSTEM_OPENAI_API_KEY,token])assert.equal(artifact.includes(key),false);
     await writeFile(directory+'/reports.json',artifact+'\n',{mode:0o600});completed=true;
     milestone('demo.verified',{...fact,artifact:directory+'/reports.json'});
+    displayReports(JSON.parse(artifact) as unknown,directory+'/reports.json');
   }finally{
     await stopProcesses();
     if(pool){try{const result=await pool.query<{count:number}>("SELECT count(*)::int AS count FROM incidents.investigation_boxes WHERE state<>'deleted'");pending=(result.rows[0]?.count??0)>0;}catch{pending=true;}finally{await pool.end();}}

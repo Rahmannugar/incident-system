@@ -1,7 +1,7 @@
 import {beginScenario, selectedScenario} from '../../../scripts/scenarios.ts';
 import {verifyAlertConfiguration, awaitAlertState} from '../../../scripts/alerting-check.ts';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {createServer as createSocket} from 'node:net';
@@ -19,6 +19,7 @@ import {qstashConnection} from '../../../packages/qstash/config.ts';
 import {startQStashContainer} from '../../../scripts/qstash.ts';
 import {object, start, stop, type Running} from '../../../scripts/integration.ts';
 import {serviceEnvironment} from '../../../scripts/services.ts';
+import {capturedLog} from '../../../scripts/log-capture.ts';
 import {verifyStoredEvidence, verifyStoredMetrics, awaitMetric} from '../../../scripts/observability-check.ts';
 
 async function freePort() {
@@ -69,7 +70,20 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
   });
   const sku='settlement-item';
   const inventorySettings={INCIDENT_SYSTEM_INVENTORY_GRPC_ADDRESS:'127.0.0.1:0',INCIDENT_SYSTEM_INVENTORY_REDIS_PREFIX:`incident-system:inventory:test-${fixture}:`,INCIDENT_SYSTEM_INVENTORY_HOLD_TTL:'15m'};
-  function stock(remove=false){execFileSync(process.execPath,['dist/scripts/services.js','inventory',remove?'reset':'seed','--sku',sku,'--stock','20',...(remove?['--remove']:[])],{env:serviceEnvironment('inventory',{...inventorySettings,INCIDENT_SYSTEM_TELEMETRY_SOURCE:'integration'}),stdio:'pipe'});}
+  let inventoryAttempted=false,failed=false;
+  function stock(remove=false){
+    if(!remove)inventoryAttempted=true;
+    const operation=remove?'reset':'seed';
+    const result=spawnSync(process.execPath,['dist/scripts/services.js','inventory',operation,'--sku',sku,'--stock','20',...(remove?['--remove']:[])],{env:serviceEnvironment('inventory',{...inventorySettings,INCIDENT_SYSTEM_TELEMETRY_SOURCE:'integration'}),encoding:'utf8',timeout:15000,maxBuffer:65536});
+    if(result.status===0)return;
+    // Decode only allowlisted operational fields, never a raw child exception
+    // whose Buffer output or dependency error could contain private settings.
+    const records=(result.stdout??'').split('\n').flatMap(line=>{const safe=capturedLog(line,'inventory','server','integration');return safe?[object(JSON.parse(safe))]:[];});
+    const record=records.reverse().find(row=>row.level==='error');
+    const code=typeof record?.error_code==='string'&&/^[a-z_]{1,64}$/.test(record.error_code)?record.error_code:'command_failed';
+    const message=typeof record?.error_message==='string'?`: ${record.error_message}`:'';
+    throw new Error(`Inventory ${operation} failed [${code}]${message}`);
+  }
   const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"';
   try{
     for(const [name,owner,config,migrations] of [
@@ -288,16 +302,28 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
 
     for(const secret of [token,email,...captures.map(row=>row.signature),process.env.INCIDENT_SYSTEM_ORDER_SERVICE_TOKEN,process.env.INCIDENT_SYSTEM_PAYMENT_SERVICE_TOKEN,process.env.INCIDENT_SYSTEM_PAYMENT_WEBHOOK_SECRET])if(secret)assert.equal(logs.includes(secret),false);
     if(process.env.INCIDENT_SYSTEM_VERIFY_OBSERVABILITY==='true')await verifyStoredEvidence(traceID,confirmed.id,[token,email,...captures.map(row=>row.signature),process.env.INCIDENT_SYSTEM_ORDER_SERVICE_TOKEN??'',process.env.INCIDENT_SYSTEM_PAYMENT_SERVICE_TOKEN??'',process.env.INCIDENT_SYSTEM_PAYMENT_WEBHOOK_SECRET??'']);
-  }finally{
-    rpc?.close();await new Promise<void>(resolve=>proxy.close(()=>resolve()));
-    await local?.stop();for(const child of children)await stop(child);
-    stock(true);
-    await orders?.end();await payments?.end();await notifications?.end();
+  }catch(error){failed=true;throw error;}finally{
+    // A failed Redis cleanup must not mask the original failure or prevent
+    // owned clients/databases from being closed and removed.
+    const cleanupFailures:Error[]=[];
+    const cleanup=async(operation:string,action:()=>void|Promise<void>)=>{
+      try{await action();}catch{
+        cleanupFailures.push(new Error(`${operation} failed`));
+        console.warn(JSON.stringify({event:'fixture.cleanup_failed',message:'Settlement fixture cleanup could not complete an operation',operation,primary_failure:failed}));
+      }
+    };
+    await cleanup('order RPC',()=>rpc?.close());
+    await cleanup('delivery proxy',()=>new Promise<void>(resolve=>proxy.close(()=>resolve())));
+    await cleanup('QStash fixture',()=>local?.stop());
+    for(const child of children)await cleanup('service process',()=>stop(child));
+    if(inventoryAttempted)await cleanup('Inventory fixture',()=>stock(true));
+    await cleanup('Order connections',()=>orders?.end());await cleanup('Payment connections',()=>payments?.end());await cleanup('Notification connections',()=>notifications?.end());
     // Require owned clients to close; dropping fixtures must not terminate live connections.
-    for(const name of databases)await admin.query(`DROP DATABASE ${quote(name)}`);
-    await identities.query('DELETE FROM identity.users WHERE id=ANY($1::uuid[])',[users]);
-    await identities.end();await admin.end();
+    for(const name of databases)await cleanup('fixture database',async()=>{await admin.query(`DROP DATABASE ${quote(name)}`);});
+    await cleanup('Identity fixtures',async()=>{await identities.query('DELETE FROM identity.users WHERE id=ANY($1::uuid[])',[users]);});
+    await cleanup('Identity connections',()=>identities.end());await cleanup('administrator connections',()=>admin.end());
     if(previousConsole===undefined)delete process.env.INCIDENT_SYSTEM_TELEMETRY_CONSOLE;else process.env.INCIDENT_SYSTEM_TELEMETRY_CONSOLE=previousConsole;
     if(previousMode===undefined)delete process.env.INCIDENT_SYSTEM_QSTASH_MODE;else process.env.INCIDENT_SYSTEM_QSTASH_MODE=previousMode;
+    if(!failed&&cleanupFailures.length)throw new AggregateError(cleanupFailures,'Settlement fixture cleanup failed');
   }
 });

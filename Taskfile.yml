@@ -140,6 +140,7 @@ tasks:
     desc: Start local trace/log collection and Grafana
     cmds:
       - node --experimental-strip-types --env-file-if-exists=.env scripts/observability.ts prepare
+      - docker compose run --rm --no-deps observability-storage
       - docker compose --profile observability up -d tempo loki otel-collector prometheus grafana
       - node --experimental-strip-types --env-file-if-exists=.env scripts/observability.ts ready
 
@@ -219,6 +220,11 @@ tasks:
     cmds:
       - task: build
       - node --experimental-strip-types --env-file-if-exists=.env scripts/demo.ts
+
+  demo:report:
+    desc: Read the latest saved AI investigation reports without starting services
+    cmds:
+      - node --experimental-strip-types scripts/demo-report.ts {{.CLI_ARGS}}
 
   tunnel-evidence:
     desc: Expose the scoped evidence listener through a temporary Cloudflare HTTPS tunnel

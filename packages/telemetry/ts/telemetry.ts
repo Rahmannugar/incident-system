@@ -38,7 +38,11 @@ export function tracing(service: string) {
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   trace.setGlobalTracerProvider(provider);
   const shutdownMetrics = initMetrics(service);
-  return async () => {await Promise.all([provider.shutdown(), shutdownMetrics()]);};
+  return async () => {
+    // Collector availability must not prevent business resources from shutting down.
+    const results = await Promise.allSettled([provider.shutdown(), shutdownMetrics()]);
+    if (results.some(result => result.status === 'rejected')) console.warn(JSON.stringify({time: new Date().toISOString(), service, level: 'warn', event: 'telemetry.shutdown_incomplete', message: 'Telemetry could not finish exporting during shutdown'}));
+  };
 }
 export function validTraceparent(value: unknown): value is string {
   if (typeof value !== 'string' || !/^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test(value)) return false;
