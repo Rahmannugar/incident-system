@@ -33,7 +33,7 @@ Initiate payment for an owned reserved order; retries return its existing attemp
 Read the owned order's payment status and quoted amount.
 `GET /orders/{id}/payment`
 
-Receive payment results from QStash and update the order after stock commitment, release or refund completes.
+QStash calls this endpoint to notify Gateway that a payment succeeded or failed.
 `POST /events/payment`
 
 ## Health
