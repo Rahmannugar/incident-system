@@ -169,3 +169,33 @@ cross-investigation HTTP boundaries using PostgreSQL and deliberate adapter faul
 killed after ID persistence, a failed deletion retains its slot, and a fresh
 recovery process verifies deletion before retry admission. It does not call a
 model or claim adversarial model prompt-injection resistance.
+
+## Incident demonstration
+
+After configuring the Box/OpenAI keys and a live HTTPS evidence origin, run:
+
+```sh
+task tunnel-evidence
+# Configure the printed HTTPS origin in the local .env, in another terminal.
+GODEBUG=netdns=go task demo:incident
+```
+
+The demonstration starts project infrastructure and a disposable Incident database,
+then runs the existing Payment-timeout scenario. Grafana's real firing webhooks
+create incidents; the application outbox publishes jobs through Docker-local QStash.
+Independent hosted Codex Boxes submit validated reports. The command checks resolved
+webhook persistence, report API reads, receipt/publication counts, revoked credentials
+and confirmed deletion, then writes a private reports.json under local/runtime.
+The real hosted EU QStash service is not used by this local demonstration.
+
+Grafana scopes each incident to its labelled service. Evidence windows are snapshotted
+for execution; later resolution can extend the incident window without changing the
+report's earlier scope. Reports can therefore lack downstream or recovery evidence.
+The demonstration checks delivery and explicit limitations, not guaranteed diagnosis
+of the private injected mechanism.
+
+Commerce and Incident fixtures are removed after success; normal application records
+remain untouched. Project processes, containers and the temporary evidence tunnel
+are stopped while volumes are retained. Unconfirmed Box ownership preserves its
+disposable Incident database and is reported instead of discarded. Retrieved reports
+are available in the private artifact after this disposable API instance stops.
