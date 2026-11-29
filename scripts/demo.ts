@@ -7,6 +7,8 @@ import { Pool } from 'pg';
 import { incidentDatabaseConfig } from '../apps/incident/src/config.ts';
 import { serviceEnvironment, type ProcessRole } from './services.ts';
 import {displayReports} from './demo-report.ts';
+import {paymentTimeoutDiagnosis} from './scenarios.ts';
+import type {InvestigationReport} from '../apps/incident/src/reports/report.types.ts';
 
 const processes:ChildProcess[]=[];
 const cancellation=new AbortController();
@@ -81,7 +83,7 @@ async function main(){
     },'Grafana did not create a persisted incident');
     await until(async()=>{const response=await get('/incidents?limit=100');assert.equal(response.status,200);const body=await response.json() as {incidents:Record<string,unknown>[]};const rows=body.incidents.filter(row=>row.source==='grafana'&&typeof row.investigation_id==='string');return rows.length&&rows.every(row=>row.status==='resolved')?true:undefined;},'Grafana resolution was not persisted');
     milestone('demo.grafana_received',{incidents:received.length});
-    const reports:unknown[]=[];
+    const reports:{incident_id:unknown;investigation_id:unknown;report:InvestigationReport;model:string;usage:unknown}[]=[];
     // There may be independent Gateway and Payment alerts. Each keeps its own
     // investigation; the worker enforces the normal shared three-slot limit.
     for(const incident of received){
@@ -92,7 +94,7 @@ async function main(){
         if(state.status!=='succeeded')return undefined;
         assert.equal(state.cleanup.pending,0);
         const report=await get('/investigations/'+id+'/report');assert.equal(report.status,200);
-        const value=await report.json() as {report:{summary:string;confidence:string;limitations:string[]};model:string;usage:unknown};assert.ok(value.report.limitations.length);
+        const value=await report.json() as {report:InvestigationReport;model:string;usage:unknown};assert.ok(value.report.limitations.length);
         assert.equal((await get('/investigations/'+id+'/report',false)).status,401);
         return value;
       },'Investigation did not return a persisted report');
@@ -108,9 +110,13 @@ async function main(){
       (SELECT count(*)::int FROM incidents.evidence_credentials WHERE revoked_at IS NULL) AS unrevoked`);
     const fact=facts.rows[0];assert.ok(fact);assert.ok(fact.incidents>0);assert.equal(fact.published,fact.incidents);assert.equal(fact.receipts,fact.incidents);assert.equal(fact.reports,fact.incidents);assert.equal(fact.open_boxes,0);assert.equal(fact.unrevoked,0);
     const directory='local/runtime/demonstrations/'+randomUUID();await mkdir(directory,{recursive:true,mode:0o700});
-    const artifact=JSON.stringify({scenario:'payment-timeout',qstash:'Docker-local',box:'hosted',facts:fact,reports},null,2);
+    const diagnosisVerified=reports.every(value=>paymentTimeoutDiagnosis(value.report));
+    const artifact=JSON.stringify({scenario:'payment-timeout',qstash:'Docker-local',box:'hosted',diagnosis_verified:diagnosisVerified,facts:fact,reports},null,2);
     for(const key of [process.env.INCIDENT_SYSTEM_BOX_API_KEY,process.env.INCIDENT_SYSTEM_OPENAI_API_KEY,token])assert.equal(artifact.includes(key),false);
-    await writeFile(directory+'/reports.json',artifact+'\n',{mode:0o600});completed=true;
+    await writeFile(directory+'/reports.json',artifact+'\n',{mode:0o600});
+    milestone('demo.diagnosis_checked',{passed:diagnosisVerified,artifact:directory+'/reports.json'});
+    if(!diagnosisVerified){displayReports(JSON.parse(artifact) as unknown,directory+'/reports.json');throw new Error('Report did not establish the observed blocking mechanism');}
+    completed=true;
     milestone('demo.verified',{...fact,artifact:directory+'/reports.json'});
     displayReports(JSON.parse(artifact) as unknown,directory+'/reports.json');
   }finally{

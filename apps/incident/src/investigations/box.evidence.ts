@@ -52,28 +52,39 @@ const fs=require('node:fs'),crypto=require('node:crypto');
   const content=fs.readFileSync('/workspace/home/'+book.path,'utf8');
   if(crypto.createHash('sha256').update(content).digest('hex')!==book.sha256)throw new Error('Runbook identity mismatch');
  }
- const metrics=await request(prefix+'metrics?'+query+'&kind=request_errors');
- const logs=await request(prefix+'logs?'+query+'&limit=10');
- const health=await request(prefix+'health?service='+service);
- if(metrics.status!==200||logs.status!==200||health.status!==200)throw new Error('Evidence unavailable');
- fs.writeFileSync('/workspace/home/evidence/metrics.json',JSON.stringify(metrics.data));
- fs.writeFileSync('/workspace/home/evidence/logs.json',JSON.stringify(logs.data));
- fs.writeFileSync('/workspace/home/evidence/health.json',JSON.stringify(health.data));
  const scopedServices=[];
+ let traces=false;
+ fs.mkdirSync('/workspace/home/evidence/services',{recursive:true});
  for(const name of bundle.services){
   const range=new URLSearchParams({service:name,start:bundle.window.start,end:bundle.window.end});
-  const data={service:name};
-  if(name!==service){const otherLogs=await request(prefix+'logs?'+range+'&limit=10');if(otherLogs.status===200)data.logs=otherLogs.data;}
+  const logs=await request(prefix+'logs?'+range+'&limit=30');
+  const metrics=await request(prefix+'metrics?'+range+'&kind=request_errors');
+  const health=await request(prefix+'health?service='+name);
+  if(logs.status!==200||metrics.status!==200||health.status!==200)throw new Error('Evidence unavailable');
+  const data={service:name,logs:'services/'+name+'-logs.json',metrics:'services/'+name+'-metrics.json',health:'services/'+name+'-health.json'};
+  fs.writeFileSync('/workspace/home/evidence/'+data.logs,JSON.stringify(logs.data));
+  fs.writeFileSync('/workspace/home/evidence/'+data.metrics,JSON.stringify(metrics.data));
+  fs.writeFileSync('/workspace/home/evidence/'+data.health,JSON.stringify(health.data));
+  if(name===service){
+   fs.writeFileSync('/workspace/home/evidence/logs.json',JSON.stringify(logs.data));
+   fs.writeFileSync('/workspace/home/evidence/metrics.json',JSON.stringify(metrics.data));
+   fs.writeFileSync('/workspace/home/evidence/health.json',JSON.stringify(health.data));
+  }
   if(['order','payment'].includes(name))for(const kind of ['outbox_depth','outbox_age']){const view=await request(prefix+'metrics?'+range+'&kind='+kind);if(view.status===200)data[kind]=view.data;}
+  const match=JSON.stringify(logs.data).match(/"(?:trace_id|traceId)":"([a-f0-9]{32})"/);
+  if(match){const trace=await request(prefix+'traces/'+match[1]+'?service='+name);if(trace.status===200){data.trace='services/'+name+'-trace.json';fs.writeFileSync('/workspace/home/evidence/'+data.trace,JSON.stringify(trace.data));if(name===service)fs.writeFileSync('/workspace/home/evidence/trace.json',JSON.stringify(trace.data));traces=true;}}
   scopedServices.push(data);
  }
  fs.writeFileSync('/workspace/home/evidence/services.json',JSON.stringify(scopedServices));
- const match=JSON.stringify(logs.data).match(/"(?:trace_id|traceId)":"([a-f0-9]{32})"/);
- let traces=false;
- if(match){const trace=await request(prefix+'traces/'+match[1]+'?service='+service);if(trace.status!==200)throw new Error('Trace unavailable');fs.writeFileSync('/workspace/home/evidence/trace.json',JSON.stringify(trace.data));traces=true;}
  const docs=manifest.data.documents??manifest.data.manifest?.documents??[];
- const source=docs.find(d=>d.kind==='source');
- if(source){const result=await request(prefix+'source?'+new URLSearchParams({path:source.path}));if(result.status!==200)throw new Error('Source unavailable');fs.writeFileSync('/workspace/home/evidence/source.json',JSON.stringify(result.data));}
+ const sources=[];let primarySource=false;
+ fs.mkdirSync('/workspace/home/evidence/sources',{recursive:true});
+ for(const source of docs.filter(d=>d.kind==='source')){
+  const result=await request(prefix+'source?'+new URLSearchParams({path:source.path}));if(result.status!==200)throw new Error('Source unavailable');
+  const file='sources/'+sources.length+'.json';fs.writeFileSync('/workspace/home/evidence/'+file,JSON.stringify(result.data));sources.push({path:source.path,file,ref:source.ref});
+  if(!primarySource&&source.services?.includes(service)){fs.writeFileSync('/workspace/home/evidence/source.json',JSON.stringify(result.data));primarySource=true;}
+ }
+ fs.writeFileSync('/workspace/home/evidence/sources.json',JSON.stringify(sources));
  const foreign=prefix.replace(bundle.investigationId,crypto.randomUUID());
  const denied=[await request(foreign+'manifest'),await request(prefix+'manifest',false),await request(prefix+'source?path=.env'),await request(prefix+'metrics?'+query+'&kind=request_errors&query=up'),await request(prefix+'logs?'+new URLSearchParams({service,start:new Date(Date.parse(bundle.window.start)-1).toISOString(),end:bundle.window.end}))];
  if(denied.some(r=>![400,401,403,404].includes(r.status)))throw new Error('Evidence boundary failed');

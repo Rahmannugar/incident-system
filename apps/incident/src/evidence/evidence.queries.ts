@@ -33,20 +33,24 @@ export interface IIssueEvidenceCredentialQuery {
   result: IIssueEvidenceCredentialResult;
 }
 
-const issueEvidenceCredentialIR: any = {"usedParamSet":{"hash":true,"ttlSeconds":true,"investigationId":true,"incidentId":true,"token":true,"attempt":true},"params":[{"name":"hash","required":true,"transform":{"type":"scalar"},"locs":[{"a":174,"b":179}]},{"name":"ttlSeconds","required":true,"transform":{"type":"scalar"},"locs":[{"a":308,"b":319}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":554,"b":570}]},{"name":"incidentId","required":true,"transform":{"type":"scalar"},"locs":[{"a":590,"b":601}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":621,"b":627}]},{"name":"attempt","required":true,"transform":{"type":"scalar"},"locs":[{"a":649,"b":657}]}],"statement":"INSERT INTO incidents.evidence_credentials(token_hash,claim_token,investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at)\nSELECT :hash!,v.claim_token,v.id,v.incident_id,v.attempt_count,i.services,i.activity_source,i.window_start,i.window_end,\n       LEAST(now()+(:ttlSeconds!::integer * interval '1 second'),v.run_deadline)\nFROM incidents.investigations v JOIN incidents.incidents i ON i.id=v.incident_id\nJOIN incidents.investigation_attempts a ON a.claim_token=v.claim_token AND a.status='active'\nWHERE v.id=:investigationId! AND v.incident_id=:incidentId! AND v.claim_token=:token! AND v.attempt_count=:attempt!\n  AND v.status='running' AND v.lease_until>now() AND v.run_deadline>now()\nON CONFLICT (claim_token) DO UPDATE SET token_hash=EXCLUDED.token_hash,\n    expires_at=EXCLUDED.expires_at,created_at=now(),revoked_at=NULL\nRETURNING investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at"};
+const issueEvidenceCredentialIR: any = {"usedParamSet":{"hash":true,"ttlSeconds":true,"investigationId":true,"incidentId":true,"token":true,"attempt":true},"params":[{"name":"hash","required":true,"transform":{"type":"scalar"},"locs":[{"a":174,"b":179}]},{"name":"ttlSeconds","required":true,"transform":{"type":"scalar"},"locs":[{"a":568,"b":579}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":814,"b":830}]},{"name":"incidentId","required":true,"transform":{"type":"scalar"},"locs":[{"a":850,"b":861}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":881,"b":887}]},{"name":"attempt","required":true,"transform":{"type":"scalar"},"locs":[{"a":909,"b":917}]}],"statement":"INSERT INTO incidents.evidence_credentials(token_hash,claim_token,investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at)\nSELECT :hash!,v.claim_token,v.id,v.incident_id,v.attempt_count,\n       CASE WHEN i.source_kind='grafana' AND 'gateway'=ANY(i.services)\n            THEN ARRAY(SELECT DISTINCT service FROM unnest(i.services || ARRAY['identity','order','inventory','payment']::text[]) AS service ORDER BY service)\n            ELSE i.services END,\n       i.activity_source,i.window_start,i.window_end,\n       LEAST(now()+(:ttlSeconds!::integer * interval '1 second'),v.run_deadline)\nFROM incidents.investigations v JOIN incidents.incidents i ON i.id=v.incident_id\nJOIN incidents.investigation_attempts a ON a.claim_token=v.claim_token AND a.status='active'\nWHERE v.id=:investigationId! AND v.incident_id=:incidentId! AND v.claim_token=:token! AND v.attempt_count=:attempt!\n  AND v.status='running' AND v.lease_until>now() AND v.run_deadline>now()\nON CONFLICT (claim_token) DO UPDATE SET token_hash=EXCLUDED.token_hash,\n    services=EXCLUDED.services,expires_at=EXCLUDED.expires_at,created_at=now(),revoked_at=NULL\nRETURNING investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at"};
 
 /**
  * Query generated from SQL:
  * ```
  * INSERT INTO incidents.evidence_credentials(token_hash,claim_token,investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at)
- * SELECT :hash!,v.claim_token,v.id,v.incident_id,v.attempt_count,i.services,i.activity_source,i.window_start,i.window_end,
+ * SELECT :hash!,v.claim_token,v.id,v.incident_id,v.attempt_count,
+ *        CASE WHEN i.source_kind='grafana' AND 'gateway'=ANY(i.services)
+ *             THEN ARRAY(SELECT DISTINCT service FROM unnest(i.services || ARRAY['identity','order','inventory','payment']::text[]) AS service ORDER BY service)
+ *             ELSE i.services END,
+ *        i.activity_source,i.window_start,i.window_end,
  *        LEAST(now()+(:ttlSeconds!::integer * interval '1 second'),v.run_deadline)
  * FROM incidents.investigations v JOIN incidents.incidents i ON i.id=v.incident_id
  * JOIN incidents.investigation_attempts a ON a.claim_token=v.claim_token AND a.status='active'
  * WHERE v.id=:investigationId! AND v.incident_id=:incidentId! AND v.claim_token=:token! AND v.attempt_count=:attempt!
  *   AND v.status='running' AND v.lease_until>now() AND v.run_deadline>now()
  * ON CONFLICT (claim_token) DO UPDATE SET token_hash=EXCLUDED.token_hash,
- *     expires_at=EXCLUDED.expires_at,created_at=now(),revoked_at=NULL
+ *     services=EXCLUDED.services,expires_at=EXCLUDED.expires_at,created_at=now(),revoked_at=NULL
  * RETURNING investigation_id,incident_id,attempt_no,services,activity_source,window_start,window_end,expires_at
  * ```
  */

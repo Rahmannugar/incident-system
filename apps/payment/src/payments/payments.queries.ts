@@ -279,3 +279,81 @@ const wakePublisherIR: any = {"usedParamSet":{},"params":[],"statement":"SELECT 
 export const wakePublisher = new PreparedQuery<IWakePublisherParams,IWakePublisherResult>(wakePublisherIR);
 
 
+/** 'PaymentBackend' parameters type */
+export type IPaymentBackendParams = void;
+
+/** 'PaymentBackend' return type */
+export interface IPaymentBackendResult {
+  pid: number;
+}
+
+/** 'PaymentBackend' query type */
+export interface IPaymentBackendQuery {
+  params: IPaymentBackendParams;
+  result: IPaymentBackendResult;
+}
+
+const paymentBackendIR: any = {"usedParamSet":{},"params":[],"statement":"SELECT pg_backend_pid() AS \"pid!\""};
+
+/**
+ * Query generated from SQL:
+ * ```
+ * SELECT pg_backend_pid() AS "pid!"
+ * ```
+ */
+export const paymentBackend = new PreparedQuery<IPaymentBackendParams,IPaymentBackendResult>(paymentBackendIR);
+
+
+/** 'FindPaymentLockWait' parameters type */
+export interface IFindPaymentLockWaitParams {
+  backendPid: number;
+}
+
+/** 'FindPaymentLockWait' return type */
+export interface IFindPaymentLockWaitResult {
+  blocking_count: number;
+  blocking_lock_mode: string | null;
+  relation_name: string | null;
+  relation_schema: string | null;
+  wait_event: string | null;
+  wait_event_type: string | null;
+  waiting_lock_mode: string | null;
+}
+
+/** 'FindPaymentLockWait' query type */
+export interface IFindPaymentLockWaitQuery {
+  params: IFindPaymentLockWaitParams;
+  result: IFindPaymentLockWaitResult;
+}
+
+const findPaymentLockWaitIR: any = {"usedParamSet":{"backendPid":true},"params":[{"name":"backendPid","required":true,"transform":{"type":"scalar"},"locs":[{"a":1022,"b":1033}]}],"statement":"SELECT activity.wait_event_type, activity.wait_event,\n       waiting.mode AS waiting_lock_mode,\n       namespace.nspname::text AS relation_schema,\n       relation.relname::text AS relation_name,\n       cardinality(pg_blocking_pids(activity.pid))::integer AS \"blocking_count!\",\n       blocking.mode AS blocking_lock_mode\nFROM pg_stat_activity AS activity\nJOIN pg_locks AS waiting ON waiting.pid = activity.pid\n    AND waiting.database = (SELECT oid FROM pg_database WHERE datname = current_database())\n    AND waiting.locktype = 'relation' AND waiting.mode = 'AccessShareLock' AND NOT waiting.granted\nJOIN pg_class AS relation ON relation.oid = waiting.relation\nJOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace\nJOIN pg_locks AS blocking ON blocking.pid = ANY(pg_blocking_pids(activity.pid))\n    AND blocking.database = waiting.database AND blocking.relation = waiting.relation\n    AND blocking.locktype = 'relation' AND blocking.mode = 'AccessExclusiveLock' AND blocking.granted\nWHERE activity.pid = :backendPid! AND activity.datname = current_database()\n  AND activity.usename = current_user AND activity.state = 'active'\n  AND activity.wait_event_type = 'Lock' AND activity.wait_event = 'relation'\n  AND namespace.nspname = 'payments'\nORDER BY relation.relname, blocking.mode\nLIMIT 1"};
+
+/**
+ * Query generated from SQL:
+ * ```
+ * SELECT activity.wait_event_type, activity.wait_event,
+ *        waiting.mode AS waiting_lock_mode,
+ *        namespace.nspname::text AS relation_schema,
+ *        relation.relname::text AS relation_name,
+ *        cardinality(pg_blocking_pids(activity.pid))::integer AS "blocking_count!",
+ *        blocking.mode AS blocking_lock_mode
+ * FROM pg_stat_activity AS activity
+ * JOIN pg_locks AS waiting ON waiting.pid = activity.pid
+ *     AND waiting.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+ *     AND waiting.locktype = 'relation' AND waiting.mode = 'AccessShareLock' AND NOT waiting.granted
+ * JOIN pg_class AS relation ON relation.oid = waiting.relation
+ * JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+ * JOIN pg_locks AS blocking ON blocking.pid = ANY(pg_blocking_pids(activity.pid))
+ *     AND blocking.database = waiting.database AND blocking.relation = waiting.relation
+ *     AND blocking.locktype = 'relation' AND blocking.mode = 'AccessExclusiveLock' AND blocking.granted
+ * WHERE activity.pid = :backendPid! AND activity.datname = current_database()
+ *   AND activity.usename = current_user AND activity.state = 'active'
+ *   AND activity.wait_event_type = 'Lock' AND activity.wait_event = 'relation'
+ *   AND namespace.nspname = 'payments'
+ * ORDER BY relation.relname, blocking.mode
+ * LIMIT 1
+ * ```
+ */
+export const findPaymentLockWait = new PreparedQuery<IFindPaymentLockWaitParams,IFindPaymentLockWaitResult>(findPaymentLockWaitIR);
+
+

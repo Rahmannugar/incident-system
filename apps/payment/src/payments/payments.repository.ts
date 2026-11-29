@@ -1,17 +1,65 @@
 import {log} from '../logger.ts';
 import {inSpan, SpanKind, traceparent} from '../../../../packages/telemetry/ts/telemetry.ts';
 import {randomUUID} from 'node:crypto';
-import type {Pool} from 'pg';
-import {findPayment, insertPayment, lockPayment, findProviderEvent, recordProviderEvent, finalizePayment, insertOutcome, wakePublisher, type IFindPaymentResult, type IInsertPaymentParams} from './payments.queries.js';
+import {Client, type Pool} from 'pg';
+import {findPayment, paymentBackend, findPaymentLockWait, insertPayment, lockPayment, findProviderEvent, recordProviderEvent, finalizePayment, insertOutcome, wakePublisher, type IFindPaymentResult, type IInsertPaymentParams} from './payments.queries.js';
 import {PaymentFailure, type AssertActive, type ProviderEvent} from './payments.types.ts';
 import {findRefund, insertRefund} from './refunds.queries.js';
 import {simulateFullRefund} from './refund-provider.ts';
 
+type PaymentReadOperation='payment.read'|'payment.get'|'payment.initiate'|'payment.settlement';
+
 export class PaymentRepository {
+  private observingWait = false;
   constructor(private readonly pool: Pool) {}
-  async find(orderId: string) {const [payment] = await findPayment.run({orderId}, this.pool); return payment;}
+  async find(orderId: string,operation:PaymentReadOperation='payment.read') {
+    const client = await this.pool.connect();
+    let active = true, observation: Promise<void> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      let backendPid: number | undefined;
+      try {const [backend] = await paymentBackend.run(undefined, client); backendPid = backend?.pid;} catch {}
+      // Sample only a slow, still-running read. A separate bounded connection
+      // observes the wait even when all business connections are blocked.
+      if (backendPid !== undefined) {const pid = backendPid; timer = setTimeout(() => {observation = this.observeLockWait(pid, orderId, operation, () => active);}, 250);}
+      const [payment] = await findPayment.run({orderId}, client);
+      return payment;
+    } finally {
+      active = false; clearTimeout(timer);
+      await observation;
+      client.release();
+    }
+  }
+  private async observeLockWait(backendPid: number, orderId: string, operation:PaymentReadOperation, active: () => boolean): Promise<void> {
+    if (this.observingWait || !active()) return;
+    this.observingWait = true;
+    let observer: Client | undefined, deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // pg-pool hides password from object spread; explicitly retain private auth.
+      observer = new Client({...this.pool.options, password: this.pool.options.password, ssl: this.pool.options.ssl, connectionTimeoutMillis: 300, statement_timeout: 300, query_timeout: 300, options: '-c default_transaction_read_only=on', application_name: 'payment-wait-observer'});
+      // Diagnostics are read-only and expendable; failure cannot change payment behavior.
+      observer.on('error', () => {});
+      const connection = observer;
+      deadline = setTimeout(() => {void connection.end().catch(() => {});}, 750);
+      await observer.connect();
+      if (!active()) return;
+      const [wait] = await findPaymentLockWait.run({backendPid}, observer);
+      if (active() && wait && wait.wait_event_type === 'Lock' && wait.wait_event === 'relation' && wait.blocking_count > 0 && wait.relation_schema && wait.relation_name && wait.waiting_lock_mode && wait.blocking_lock_mode) {
+        log('warn', 'database.lock_wait', {
+          message: 'Payment database read is waiting for a PostgreSQL relation lock',
+          operation, order_id: orderId, error_type: 'database_wait',
+          wait_event_type: wait.wait_event_type, wait_event: wait.wait_event,
+          relation_schema: wait.relation_schema, relation_name: wait.relation_name,
+          waiting_lock_mode: wait.waiting_lock_mode, blocking_lock_mode: wait.blocking_lock_mode,
+          blocking_count: wait.blocking_count,
+        });
+      }
+    } catch {} finally {
+      clearTimeout(deadline); await observer?.end().catch(() => {}); this.observingWait = false;
+    }
+  }
   async settlement(orderId: string) {
-    const payment = await this.find(orderId);
+    const payment = await this.find(orderId,'payment.settlement');
     if (!payment) throw new PaymentFailure('not_found', 'Payment attempt not found');
     const [refund] = await findRefund.run({paymentId: payment.id}, this.pool);
     return {payment, refund};

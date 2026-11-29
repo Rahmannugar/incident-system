@@ -45,7 +45,8 @@ test('Evidence metrics preserve service/source/time scope and reject unsupported
 
 test('Scoped logs paginate equal timestamps and corroborate filtered trace evidence',async()=>{
   await fixture(async(backend,requests,set)=>{
-    const time=BigInt(now+30000)*1000000n,values=Array.from({length:5},(_,i)=>[String(time),JSON.stringify({service:'payment',source:'integration',trace_id:traceId,event:`event.${i}`,message:i===0?'Bearer raw-credential private-provider-credential':'Observed request'})]);
+    const lockWait={wait_event_type:'Lock',wait_event:'relation',relation_schema:'payments',relation_name:'attempts',waiting_lock_mode:'AccessShareLock',blocking_lock_mode:'AccessExclusiveLock',blocking_count:2};
+    const time=BigInt(now+30000)*1000000n,values=Array.from({length:5},(_,i)=>[String(time),JSON.stringify({service:'payment',source:'integration',trace_id:traceId,event:i===1?'database.lock_wait':`event.${i}`,message:i===0?'Bearer raw-credential private-provider-credential':'Observed request',...(i===1?{...lockWait,query:'SELECT private-provider-credential FROM private_table',blocker_pid:12345,blocking_pids:[12345],password:'private-provider-credential',connection_url:'postgresql://person:private-provider-credential@database.invalid'}:{})})]);
     set((url,response)=>{
       if(url.pathname.includes('loki'))reply(response,{status:'success',data:{result:[{values}]}});
       else reply(response,{batches:[
@@ -60,7 +61,11 @@ test('Scoped logs paginate equal timestamps and corroborate filtered trace evide
     assert.equal(JSON.stringify(first).includes('raw-credential'),false);assert.equal(JSON.stringify(first).includes('private-provider-credential'),false);
     const second=await backend.logs(scope,{...range,limit:2,cursor:first.nextCursor});assert.equal(second.data.length,2);assert.ok(second.nextCursor);
     const third=await backend.logs(scope,{...range,limit:2,cursor:second.nextCursor});assert.equal(third.data.length,1);assert.equal(third.nextCursor,undefined);
-    const events=[...first.data,...second.data,...third.data].map(row=>row.event);assert.equal(new Set(events).size,5,'Equal timestamp pages cannot skip or replay rows');
+    const rows=[...first.data,...second.data,...third.data],events=rows.map(row=>row.event);assert.equal(new Set(events).size,5,'Equal timestamp pages cannot skip or replay rows');
+    const lock=rows.find(row=>row.event==='database.lock_wait');assert.ok(lock,'Observed blocking evidence must reach the investigator');
+    assert.deepEqual(Object.fromEntries(Object.keys(lockWait).map(key=>[key,lock[key]])),lockWait);
+    for(const key of ['query','blocker_pid','blocking_pids','password','connection_url'])assert.equal(Object.hasOwn(lock,key),false,`${key} must not be exposed as evidence`);
+    assert.equal(JSON.stringify(rows).includes('private-provider-credential'),false);
     assert.equal(requests[1]?.searchParams.get('end'),String(time),'Offset page includes the boundary timestamp');
     await assert.rejects(backend.logs(scope,{...range,limit:2,cursor:`${BigInt(now-1)*1000000n}:0`}),failure(403));
     const trace=await backend.trace(scope,{traceId});assert.equal(trace.data.length,1);assert.equal(trace.data[0]?.name,'payment.get');

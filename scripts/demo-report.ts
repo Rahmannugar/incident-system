@@ -26,6 +26,7 @@ export function displayReports(value:unknown,artifact:string){
   const saved=object(value),reports=list(saved.reports);
   console.log('\nAI investigation reports — '+text(saved.scenario));
   console.log('Saved JSON: '+artifact);
+  if(typeof saved.diagnosis_verified==='boolean')console.log('Scenario diagnosis check: '+(saved.diagnosis_verified?'passed':'not verified'));
   for(const entry of reports){
     const result=object(entry),report=object(result.report),window=object(report.window);
     console.log('\n'+'='.repeat(64));

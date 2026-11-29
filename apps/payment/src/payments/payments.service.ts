@@ -41,7 +41,7 @@ export class PaymentService {
   async get(orderId: string, authorization: string, requestId: string, deadline: number) {
     orderId = orderId.toLowerCase();
     await this.ownedOrder(orderId, authorization, requestId, deadline);
-    const payment = await this.repository.find(orderId);
+    const payment = await this.repository.find(orderId,'payment.get');
     if (!payment) throw new PaymentFailure('not_found', 'Payment attempt not found');
     return payment;
   }
@@ -49,7 +49,7 @@ export class PaymentService {
     orderId = orderId.toLowerCase();
     const order = await this.ownedOrder(orderId, authorization, requestId, deadline);
     active();
-    const existing = await this.repository.find(orderId);
+    const existing = await this.repository.find(orderId,'payment.initiate');
     if (existing) return existing;
     if (order.status !== 'pending' || order.quantity < 1 || order.quantity > 1000) throw new PaymentFailure('reservation_closed', 'The order is not payable');
     const metadata = new Metadata(); metadata.set('x-service-token', this.token); metadata.set('x-request-id', requestId);

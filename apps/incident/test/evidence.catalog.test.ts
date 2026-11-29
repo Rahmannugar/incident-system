@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {buildEvidenceCatalog,EvidenceCatalogError} from '../src/evidence/evidence.catalog.ts';
 
 async function paymentCheckout(root:string) {
-  for(const path of ['runbooks/payment-timeouts.md','runbooks/outbox-delivery.md','apps/payment/src/payments/payments.repository.ts','apps/payment/src/payments/outbox.publisher.ts']){
+  for(const path of ['runbooks/payment-timeouts.md','runbooks/outbox-delivery.md','apps/payment/src/payments/payments.repository.ts','apps/payment/src/payments/payments.sql','apps/payment/src/payments/outbox.publisher.ts']){
     await mkdir(dirname(join(root,path)),{recursive:true});await writeFile(join(root,path),`Evidence from ${path}\n`);
   }
 }

@@ -118,7 +118,7 @@ export class EvidenceBackend {
       const at=BigInt(pair[0]);if(at<start||at>upper)continue;let row:Record<string,unknown>|undefined;try{row=object(JSON.parse(pair[1]));}catch{continue;}
       if(row?.service!==input.service||row.source!==scope.source||input.traceId&&row.trace_id!==input.traceId)continue;
       const safe:Record<string,unknown>={timestamp:String(at),time:new Date(Number(at/1000000n)).toISOString(),service:input.service,source:scope.source};
-      for(const key of ['level','message','event','operation','error_code','error_type','error_message','sqlstate','status','code','duration_ms','request_id','order_id','payment_id','event_id','trace_id','span_id','retryable','attempt','process_role']as const){const value=row[key];if(typeof value==='string')safe[key]=this.clean(value,key==='message'||key==='error_message'?512:128);else if(typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean')safe[key]=value;}
+      for(const key of ['level','message','event','operation','error_code','error_type','error_message','sqlstate','status','code','duration_ms','request_id','order_id','payment_id','event_id','trace_id','span_id','retryable','attempt','process_role','wait_event_type','wait_event','relation_schema','relation_name','waiting_lock_mode','blocking_lock_mode','blocking_count']as const){const value=row[key];if(typeof value==='string')safe[key]=this.clean(value,key==='message'||key==='error_message'?512:128);else if(typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean')safe[key]=value;}
       records.push({at,row:safe});
     }}
     records.sort((a,b)=>a.at>b.at?-1:a.at<b.at?1:JSON.stringify(a.row).localeCompare(JSON.stringify(b.row)));

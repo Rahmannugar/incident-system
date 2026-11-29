@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {Pool} from 'pg';
 import {incidentDatabaseConfig} from '../src/config.ts';
 import {IncidentRepository} from '../src/incidents/incidents.repository.ts';
-import {manualIntake} from '../src/incidents/incidents.types.ts';
+import {manualIntake,grafanaIntake} from '../src/incidents/incidents.types.ts';
 import {CoordinationRepository} from '../src/investigations/coordination.ts';
 import type {InvestigationJob} from '../src/investigations/dispatch.ts';
 import {BoxLifecycleRepository} from '../src/investigations/box.repository.ts';
@@ -79,5 +79,25 @@ test('Scoped evidence credentials fence owned reads, limits and persisted result
       assert.equal((await get('/manifest',live.token)).status,401,'Expired worker ownership must revoke effective access');
       assert.equal(await access.recordResult(claim,result),false,'Expired ownership cannot commit an evidence result');
     }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+  });
+});
+
+
+test('Grafana Gateway evidence includes declared dependencies without widening manual scope', {timeout:30000},async()=>{
+  await fixture(async(db,intake)=>{
+    const now=Date.now(),start=new Date(now-60000).toISOString();
+    await intake.receive([manualIntake({summary:'Gateway errors',services:['gateway'],source:'integration',window:{start,end:new Date(now).toISOString()}},randomUUID())]);
+    await intake.receive(grafanaIntake({alerts:[{status:'firing',fingerprint:'abcd1234abcd1234',startsAt:start,labels:{service_name:'gateway',source:'integration',alertname:'Service errors'}}]},now));
+    const coordinator=new CoordinationRepository(db),access=new EvidenceAccessRepository(db);
+    const jobs=await db.query<{payload:InvestigationJob}>('SELECT payload FROM incidents.investigation_outbox');
+    for(const {payload}of jobs.rows)await coordinator.receive(payload,createHash('sha256').update(JSON.stringify(payload)).digest('hex'));
+    for(let i=0;i<2;i++){
+      const claim=await coordinator.claim(120);assert.ok(claim);
+      const credential=await access.issue(claim);
+      const {rows:[incident]}=await db.query<{source_kind:string;services:string[]}>('SELECT source_kind,services FROM incidents.incidents WHERE id=$1',[claim.incidentId]);assert.ok(incident);
+      assert.deepEqual(incident.services,['gateway'],'The originating alert scope remains unchanged');
+      assert.deepEqual(credential.scope.services,incident.source_kind==='grafana'?['gateway','identity','inventory','order','payment']:['gateway']);
+      assert.deepEqual((await access.authenticate(claim.investigationId,credential.token))?.services,credential.scope.services);
+    }
   });
 });

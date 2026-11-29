@@ -96,7 +96,11 @@ verifies real PostgreSQL ownership/recovery and Docker QStash signed delivery.
 
 A separate listener on13005 exposes only fixed evidence reads. Its bearer
 credential is random, stored as aSHA256digest and scoped to one live attempt,
-incident services, activity source and evidence window. Expiry is capped at the
+authorised services, activity source and evidence window. Grafana alerts labelled
+Gateway include its declared direct dependencies: Identity, Inventory, Order and
+Payment. Other Grafana alerts and manual submissions keep their exact service
+scope. The originating incident labels remain unchanged; the persisted credential
+scope defines the report services. Expiry is capped at the
 attempt deadline and120seconds; rotation/revocation invalidates prior access.
 The worker revokes access before cleaning up its Box. No operator credential or
 backend/database credential is uploaded.
@@ -136,7 +140,13 @@ The network allowlist adds api.openai.com. Retrieved telemetry, selected source,
 runbooks and the neutral incident summary can be sent to OpenAI by that harness;
 scenario ground truth and host database credentials are excluded.
 
-Codex reads the prepared evidence files and can request further scoped evidence.
+Codex reads prepared evidence files and can request further scoped evidence.
+The worker prepares logs, request-error metrics, health and available traces for
+every authorised service, plus outbox views where applicable. services.json indexes
+those files; sources.json indexes every selected immutable source document.
+Payment slow-read logs can include an observed relation-lock wait, waiting and
+granted lock modes, and blocker count. The diagnostic uses a bounded read-only
+connection to Payment’s own database and excludes SQL text and backend PIDs.
 The prompt treats all retrieved content as untrusted and prohibits remediation,
 package installation, web search and unrelated access. Read-only host access is
 enforced by the evidence API; the Box itself still provides shell/filesystem tools.

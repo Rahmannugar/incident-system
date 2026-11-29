@@ -12,6 +12,16 @@ export function selectedScenario(value = process.env.INCIDENT_SYSTEM_SCENARIO): 
   return value;
 }
 
+// This known-scenario acceptance check stays outside the investigator's inputs.
+// Runtime report validation still permits honest uncertainty for arbitrary incidents.
+export function paymentTimeoutDiagnosis(report:unknown):boolean {
+  if(!report||typeof report!=='object')return false;
+  const row=report as Record<string,unknown>,cause=row.likely_cause as Record<string,unknown>|null;
+  if(!cause||typeof cause.statement!=='string'||!/lock|block/i.test(cause.statement)||!Array.isArray(cause.evidence_refs)||!cause.evidence_refs.some(ref=>typeof ref==='string'&&ref.startsWith('loki:')))return false;
+  const statements=[cause.statement,...['observations','findings'].flatMap(key=>Array.isArray(row[key])?(row[key] as unknown[]).flatMap(value=>value&&typeof value==='object'&&'statement'in value&&typeof value.statement==='string'?[value.statement]:[]):[])].join(' ');
+  return /attempts/i.test(statements)&&/accessexclusivelock|access\s+exclusive|exclusive[^.]{0,40}lock/i.test(statements);
+}
+
 // Only symptom descriptions are suitable incident inputs. The control/cause and
 // reset observations are written separately and never enter the application logs.
 export function beginScenario(scenario: Scenario, traceID: string) {

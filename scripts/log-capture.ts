@@ -2,7 +2,7 @@ import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, ren
 import { resolve } from 'node:path';
 import type { ServiceName, ProcessRole } from './services.ts';
 
-const fields = new Set(['operation', 'request_id', 'trace_id', 'span_id', 'order_id', 'payment_id', 'event_id', 'provider_event_id', 'status', 'code', 'duration_ms', 'applied', 'duplicate', 'claimed', 'acknowledged', 'published', 'exhausted', 'dependency', 'port', 'http_port', 'message', 'error_type', 'error_code', 'error_message', 'sqlstate', 'outcome', 'outcome_reason', 'retryable', 'attempt', 'provider', 'provider_message_id', 'sku', 'quantity', 'reservation_state', 'event_type', 'incident_id', 'investigation_id', 'alerts_received']);
+const fields = new Set(['operation', 'request_id', 'trace_id', 'span_id', 'order_id', 'payment_id', 'event_id', 'provider_event_id', 'status', 'code', 'duration_ms', 'applied', 'duplicate', 'claimed', 'acknowledged', 'published', 'exhausted', 'dependency', 'port', 'http_port', 'message', 'error_type', 'error_code', 'error_message', 'sqlstate', 'outcome', 'outcome_reason', 'retryable', 'attempt', 'provider', 'provider_message_id', 'sku', 'quantity', 'reservation_state', 'event_type', 'incident_id', 'investigation_id', 'alerts_received', 'wait_event_type', 'wait_event', 'relation_schema', 'relation_name', 'waiting_lock_mode', 'blocking_lock_mode', 'blocking_count']);
 export function capturedLog(line: string, service: ServiceName, role: ProcessRole = 'server', source: 'application' | 'integration' = 'application'): string | undefined {
   let value: unknown; try {value = JSON.parse(line);} catch {return undefined;}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;

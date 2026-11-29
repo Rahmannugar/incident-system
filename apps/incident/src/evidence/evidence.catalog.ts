@@ -40,6 +40,7 @@ const allowlist:readonly AllowedDocument[]=[
   {path:'apps/order/internal/orders/outbox.publisher.go',kind:'source',services:['order']},
   {path:'apps/inventory/internal/inventory/store.go',kind:'source',services:['inventory']},
   {path:'apps/payment/src/payments/payments.repository.ts',kind:'source',services:['payment']},
+  {path:'apps/payment/src/payments/payments.sql',kind:'source',services:['payment']},
   {path:'apps/payment/src/payments/outbox.publisher.ts',kind:'source',services:['payment']},
   {path:'apps/notification/src/notifications/notifications.service.ts',kind:'source',services:['notification']},
 ];
