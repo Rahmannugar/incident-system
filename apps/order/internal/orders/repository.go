@@ -36,7 +36,7 @@ func fromRow(row orderdb.OrdersOrder) Order {
 	return Order{ID: row.ID, PaymentID: uuid.UUID(row.PaymentID.Bytes), RecipientEmail: row.RecipientEmail.String, SKU: row.Sku, Quantity: row.Quantity, Status: row.Status, CreatedAt: row.CreatedAt.Time.UTC()}
 }
 
-func (r *Repository) Create(ctx context.Context, owner uuid.UUID, email, sku string, quantity int32) (Order, error) {
+func (r *Repository) Create(ctx context.Context, owner uuid.UUID, email, sku string, quantity int32, id uuid.UUID) (Order, error) {
 	// A cancelled blocked insert must not become an autocommitted order after the caller times out.
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -47,7 +47,7 @@ func (r *Repository) Create(ctx context.Context, owner uuid.UUID, email, sku str
 		defer cancel()
 		_ = tx.Rollback(cleanup)
 	}()
-	row, err := r.queries.WithTx(tx).CreateOrder(ctx, orderdb.CreateOrderParams{OwnerID: owner, Sku: sku, Quantity: quantity, RecipientEmail: pgtype.Text{String: email, Valid: true}})
+	row, err := r.queries.WithTx(tx).CreateOrder(ctx, orderdb.CreateOrderParams{OwnerID: owner, Sku: sku, Quantity: quantity, RecipientEmail: pgtype.Text{String: email, Valid: true}, ID: id})
 	if err != nil {
 		return Order{}, err
 	}

@@ -140,7 +140,7 @@ func wire(order Order) *orderv1.Order {
 
 func (s *Server) CreateOrder(ctx context.Context, request *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error) {
 	email, _ := ctx.Value(emailKey{}).(string)
-	order, err := s.service.Create(ctx, owner(ctx), email, request.Sku, request.Quantity)
+	order, err := s.service.Create(ctx, owner(ctx), email, request.Sku, request.Quantity, request.Id)
 	if err != nil {
 		return nil, s.rpcError(ctx, err)
 	}

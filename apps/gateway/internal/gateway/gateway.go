@@ -60,7 +60,6 @@ func New(client identityv1.IdentityServiceClient, orders orderv1.OrderServiceCli
 	mux.HandleFunc("POST /orders", api.createOrder)
 	mux.HandleFunc("POST /orders/{id}/payment", api.initiatePayment)
 	mux.HandleFunc("GET /orders/{id}/payment", api.getPayment)
-	mux.HandleFunc("POST /orders/{id}/reservation", api.reserveOrder)
 	mux.HandleFunc("GET /orders/{id}/reservation", api.getReservation)
 	mux.HandleFunc("GET /orders/{id}", api.getOrder)
 	mux.HandleFunc("POST /auth/signup", api.signup)

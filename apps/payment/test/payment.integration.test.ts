@@ -62,10 +62,16 @@ test('pending payment, signed provider webhook and atomic durable outcome/outbox
     }
     const alice = await signup('alice'), bob = await signup('bob');
     async function createOrder(reserve = true) {
+      if (!reserve) {
+        // This explicitly legacy Order-owned fixture has no Inventory hold;
+        // public order creation always reserves before persistence.
+        const {rows: [row]} = await orders.query('INSERT INTO orders.orders (owner_id,sku,quantity) VALUES ($1,$2,1) RETURNING id', [users[0],sku]);
+        const id=String(row.id);orderIDs.push(id);return id;
+      }
       const created = await request('/orders', alice, {sku, quantity: 1});
       assert.equal(created.status, 201);
       const id = String(created.body.id); orderIDs.push(id);
-      if (reserve) assert.equal((await request(`/orders/${id}/reservation`, alice, undefined, true)).status, 200);
+      assert.equal((await request(`/orders/${id}/reservation`, alice)).body.state, 'held');
       return id;
     }
     const firstOrder = await createOrder();

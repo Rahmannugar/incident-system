@@ -133,7 +133,7 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
     const unauth=await fetch(gatewayBase+'/events/payment',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(unauth.status,401);await unauth.arrayBuffer();
     async function create(outcome:'succeeded'|'failed',restartBeforeOutcome=false){
       const created=await request('/orders',token,{sku,quantity:1});assert.equal(created.status,201);const id=String(created.body.id);
-      assert.equal((await request(`/orders/${id}/reservation`,token,undefined,true)).status,200);
+      assert.equal((await request(`/orders/${id}/reservation`,token)).body.state,'held');
       const attempt=await request(`/orders/${id}/payment`,token,undefined,true);assert.equal(attempt.status,200);
       if(restartBeforeOutcome){
         await stop(payment.process);
@@ -178,7 +178,6 @@ test('QStash payment-to-order-to-email delivery preserves durable acknowledgemen
     assert.equal(String(confirmed.payload.traceparent).split('-')[1],traceID);
     assert.equal(final.payload.type,'order.confirmed');assert.equal(final.payload.data.recipient_email,email);
     assert.equal((await request(`/orders/${confirmed.id}`,token)).body.status,'confirmed');
-    assert.equal((await request(`/orders/${confirmed.id}/reservation`,token,undefined,true)).status,409);
 
     const failed=await create('failed');await publisher.runBatch(new AbortController().signal);await completed(failed.id,'failed');
     assert.equal((await request(`/orders/${failed.id}/reservation`,token)).body.state,'released');

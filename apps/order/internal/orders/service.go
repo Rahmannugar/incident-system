@@ -26,7 +26,7 @@ type Service struct{ repository *Repository }
 
 func NewService(repository *Repository) *Service { return &Service{repository: repository} }
 
-func (s *Service) Create(ctx context.Context, owner uuid.UUID, email, sku string, quantity int32) (Order, error) {
+func (s *Service) Create(ctx context.Context, owner uuid.UUID, email, sku string, quantity int32, rawID string) (Order, error) {
 	if owner == uuid.Nil {
 		return Order{}, ErrUnauthorized
 	}
@@ -39,7 +39,15 @@ func (s *Service) Create(ctx context.Context, owner uuid.UUID, email, sku string
 	if quantity < 1 || quantity > 1000 {
 		return Order{}, ErrQuantity
 	}
-	return s.repository.Create(ctx, owner, email, sku, quantity)
+	id := uuid.New()
+	if rawID != "" {
+		var err error
+		id, err = uuid.Parse(rawID)
+		if err != nil || id == uuid.Nil {
+			return Order{}, ErrID
+		}
+	}
+	return s.repository.Create(ctx, owner, email, sku, quantity, id)
 }
 
 func (s *Service) Get(ctx context.Context, owner uuid.UUID, rawID string) (Order, error) {

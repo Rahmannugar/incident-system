@@ -18,10 +18,12 @@ a timeline, confidence, limitations and suggested human follow-up.
   configured model, copied runbooks and temporary access
   to bounded, read-only evidence.
 
-Gateway coordinates short gRPC calls. Orders remain pending while customers pay;
-provider webhooks drive settlement, inventory commitment or release, and final
-order notifications. Inventory uses Upstash Redis for stock and expiring
-reservations. Payment, refund and email providers are simulated.
+Gateway coordinates short gRPC calls. Creating an order automatically reserves
+its item in Inventory before storing the pending order; customers do not make a
+separate reservation request. Orders remain pending while customers pay. Provider
+webhooks drive settlement, inventory commitment or release, and final order
+notifications. Inventory uses Upstash Redis for stock and expiring reservations.
+Payment, refund and email providers are simulated.
 
 OpenTelemetry exports logs, metrics and traces to Loki, Prometheus and Tempo.
 Grafana sends alert webhooks to Incident Service, which stores incidents,

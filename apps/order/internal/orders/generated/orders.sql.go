@@ -28,8 +28,8 @@ func (q *Queries) ClaimSettlementEvent(ctx context.Context, arg ClaimSettlementE
 }
 
 const createOrder = `-- name: CreateOrder :one
-INSERT INTO orders.orders (owner_id, sku, quantity, recipient_email)
-VALUES ($1, $2, $3, $4)
+INSERT INTO orders.orders (owner_id, sku, quantity, recipient_email, id)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id, owner_id, sku, quantity, status, created_at, recipient_email, payment_id, settled_at
 `
 
@@ -38,6 +38,7 @@ type CreateOrderParams struct {
 	Sku            string
 	Quantity       int32
 	RecipientEmail pgtype.Text
+	ID             uuid.UUID
 }
 
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (OrdersOrder, error) {
@@ -46,6 +47,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.Sku,
 		arg.Quantity,
 		arg.RecipientEmail,
+		arg.ID,
 	)
 	var i OrdersOrder
 	err := row.Scan(

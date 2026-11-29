@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Pool} from 'pg';
@@ -27,13 +28,18 @@ test('HTTP Gateway → gRPC Order → PostgreSQL ownership, persistence and fail
   const secrets = [password];
   const prefix = `slice3-${randomUUID()}`;
   let rpc: InstanceType<typeof OrderServiceClient> | undefined;
+  const inventorySettings={INCIDENT_SYSTEM_INVENTORY_GRPC_ADDRESS:'127.0.0.1:0',INCIDENT_SYSTEM_INVENTORY_REDIS_PREFIX:`incident-system:inventory:${prefix}:`};
+  function stock(sku:string,remove=false){
+    execFileSync(process.execPath,['dist/scripts/services.js','inventory',remove?'reset':'seed','--sku',sku,'--stock','20',...(remove?['--remove']:[])],{env:serviceEnvironment('inventory',{...inventorySettings,INCIDENT_SYSTEM_TELEMETRY_SOURCE:'integration'}),stdio:'pipe'});
+  }
   try {
+    stock('shirt-blue-m');stock('blocked-order');
     assert.equal(serviceEnvironment('order').INCIDENT_SYSTEM_IDENTITY_DATABASE_PASSWORD, undefined);
     assert.equal(serviceEnvironment('order').INCIDENT_SYSTEM_DATABASE_ADMIN_PASSWORD, undefined);
     assert.equal(serviceEnvironment('gateway').INCIDENT_SYSTEM_ORDER_DATABASE_PASSWORD, undefined);
     const identity = await start('identity', {INCIDENT_SYSTEM_IDENTITY_GRPC_ADDRESS: '127.0.0.1:0'}, children);
     let order = await start('order', {INCIDENT_SYSTEM_ORDER_GRPC_ADDRESS: '127.0.0.1:0', INCIDENT_SYSTEM_ORDER_IDENTITY_ADDRESS: identity.address}, children);
-    const inventory = await start('inventory', {INCIDENT_SYSTEM_INVENTORY_GRPC_ADDRESS: '127.0.0.1:0'}, children);
+    const inventory = await start('inventory', inventorySettings, children);
     const payment = await start('payment', {INCIDENT_SYSTEM_PAYMENT_GRPC_ADDRESS: '127.0.0.1:0', INCIDENT_SYSTEM_PAYMENT_HTTP_ADDRESS: '127.0.0.1:0', INCIDENT_SYSTEM_PAYMENT_ORDER_ADDRESS: order.address, INCIDENT_SYSTEM_PAYMENT_INVENTORY_ADDRESS: inventory.address}, children);
     const gatewaySettings = {INCIDENT_SYSTEM_GATEWAY_PAYMENT_ADDRESS: payment.address, INCIDENT_SYSTEM_GATEWAY_INVENTORY_ADDRESS: inventory.address, INCIDENT_SYSTEM_GATEWAY_HTTP_ADDRESS: '127.0.0.1:0', INCIDENT_SYSTEM_GATEWAY_IDENTITY_ADDRESS: identity.address, INCIDENT_SYSTEM_GATEWAY_ORDER_ADDRESS: order.address};
     const gateway = await start('gateway', gatewaySettings, children);
@@ -78,6 +84,9 @@ test('HTTP Gateway → gRPC Order → PostgreSQL ownership, persistence and fail
     assert.match(String(created.body.id), /^[a-f0-9-]{36}$/);
     assert.ok(Number.isFinite(Date.parse(String(created.body.created_at))));
     const id = String(created.body.id);
+    const reserved=await request(`/orders/${id}/reservation`,undefined,alice.token);
+    assert.equal(reserved.status,200);assert.equal(reserved.body.state,'held');
+    assert.equal(reserved.body.quantity,input.quantity);
     const fetched = await request(`/orders/${id}`, undefined, alice.token);
     assert.equal(fetched.status, 200);
     assert.deepEqual(fetched.body, created.body);
@@ -132,7 +141,7 @@ test('HTTP Gateway → gRPC Order → PostgreSQL ownership, persistence and fail
       finally { await foreignPool.end(); }
     }
 
-    const slowGateway = await start('gateway', {...gatewaySettings, INCIDENT_SYSTEM_GATEWAY_RPC_TIMEOUT: '300ms'}, children);
+    const slowGateway = await start('gateway', {...gatewaySettings, INCIDENT_SYSTEM_GATEWAY_RPC_TIMEOUT: '1s'}, children);
     const lock = await pool.connect();
     try {
       await lock.query('BEGIN');
@@ -142,7 +151,7 @@ test('HTTP Gateway → gRPC Order → PostgreSQL ownership, persistence and fail
       for (let i = 0; i < 40; i++) {
         const {rows: [activity]} = await pool.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO orders.orders%'");
         if (activity.count > 0) { blocked = true; break; }
-        await delay(5);
+        await delay(25);
       }
       const timeout = await pending;
       assert.equal(blocked, true, 'Establish that the request reached the blocked SQL insert');
@@ -186,6 +195,7 @@ test('HTTP Gateway → gRPC Order → PostgreSQL ownership, persistence and fail
   } finally {
     rpc?.close();
     for (const child of children) await stop(child);
+    stock('shirt-blue-m',true);stock('blocked-order',true);
     await pool.query('DELETE FROM orders.orders WHERE owner_id = ANY($1::uuid[])', [userIDs]);
     await identities.query('DELETE FROM identity.users WHERE id = ANY($1::uuid[])', [userIDs]);
     await pool.end();

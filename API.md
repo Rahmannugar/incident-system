@@ -16,14 +16,11 @@ Read the current user and session expiry using an Authorization bearer token.
 
 ## Orders
 
-Create a pending single-item order using an Authorization bearer token.
+Reserve the item and create a pending single-item order using an Authorization bearer token.
 `POST /orders`
 
 Read an owned order and its pending, confirmed, failed or refunded state.
 `GET /orders/{id}`
-
-Reserve the stored item for an owned pending order; retries reuse the same reservation.
-`POST /orders/{id}/reservation`
 
 Read an owned order's reservation, including its expiry and state.
 `GET /orders/{id}/reservation`
@@ -36,7 +33,7 @@ Initiate payment for an owned reserved order; retries return its existing attemp
 Read the owned order's payment status and quoted amount.
 `GET /orders/{id}/payment`
 
-Accept a signed QStash payment outcome and finalize its order after inventory or refund acknowledgement.
+Receive payment results from QStash and update the order after stock commitment, release or refund completes.
 `POST /events/payment`
 
 ## Health

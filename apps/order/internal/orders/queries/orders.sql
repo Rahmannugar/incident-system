@@ -1,6 +1,6 @@
 -- name: CreateOrder :one
-INSERT INTO orders.orders (owner_id, sku, quantity, recipient_email)
-VALUES ($1, $2, $3, $4)
+INSERT INTO orders.orders (owner_id, sku, quantity, recipient_email, id)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: GetOwnedOrder :one

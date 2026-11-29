@@ -34,6 +34,8 @@ export interface Order {
 export interface CreateOrderRequest {
   sku: string;
   quantity: number;
+  /** Gateway uses the same ID for the inventory hold and the persisted order. */
+  id: string;
 }
 
 export interface CreateOrderResponse {
@@ -183,7 +185,7 @@ export const Order: MessageFns<Order> = {
 };
 
 function createBaseCreateOrderRequest(): CreateOrderRequest {
-  return { sku: "", quantity: 0 };
+  return { sku: "", quantity: 0, id: "" };
 }
 
 export const CreateOrderRequest: MessageFns<CreateOrderRequest> = {
@@ -193,6 +195,9 @@ export const CreateOrderRequest: MessageFns<CreateOrderRequest> = {
     }
     if (message.quantity !== 0) {
       writer.uint32(16).int32(message.quantity);
+    }
+    if (message.id !== "") {
+      writer.uint32(26).string(message.id);
     }
     return writer;
   },
@@ -226,6 +231,14 @@ export const CreateOrderRequest: MessageFns<CreateOrderRequest> = {
             message.quantity = reader.int32();
             continue;
           }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.id = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -245,6 +258,7 @@ export const CreateOrderRequest: MessageFns<CreateOrderRequest> = {
     const message = createBaseCreateOrderRequest();
     message.sku = object.sku ?? "";
     message.quantity = object.quantity ?? 0;
+    message.id = object.id ?? "";
     return message;
   },
 };

@@ -23,6 +23,8 @@ message Order {
 message CreateOrderRequest {
   string sku = 1;
   int32 quantity = 2;
+  // Gateway uses the same ID for the inventory hold and the persisted order.
+  string id = 3;
 }
 
 message CreateOrderResponse {

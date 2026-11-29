@@ -56,24 +56,24 @@ test('Gateway reserves owned pending orders through real Inventory gRPC and host
     const alice = await signup('alice');
     const bob = await signup('bob');
     const first = await request('/orders', alice, {sku, quantity: 2});
-    const second = await request('/orders', alice, {sku, quantity: 2});
     assert.equal(first.status, 201);
-    assert.equal(second.status, 201);
     const path = `/orders/${String(first.body.id)}/reservation`;
-    const secondPath = `/orders/${String(second.body.id)}/reservation`;
-    assert.equal((await request(path, undefined, undefined, true)).status, 401);
-    assert.equal((await request(path, bob, undefined, true)).status, 404);
-    const held = await request(path, alice, undefined, true);
+    assert.equal((await request(path)).status, 401);
+    assert.equal((await request(path, bob)).status, 404);
+    const held = await request(path, alice);
     assert.equal(held.status, 200);
-    assert.equal(held.body.state, 'held');
+    assert.equal(held.body.state, 'held', 'Order creation automatically reserves stock');
     assert.equal(held.body.order_id, first.body.id);
     assert.equal(held.body.sku, sku);
     assert.equal(held.body.quantity, 2);
-    assert.deepEqual((await request(path, alice, undefined, true)).body, held.body);
     assert.deepEqual((await request(path, alice)).body, held.body);
-    assert.equal((await request(secondPath, alice, undefined, true)).status, 409);
-    assert.equal((await request(secondPath, alice)).status, 404);
-    assert.equal((await request(`/orders/${String(second.body.id)}`, alice)).body.status, 'pending');
+    const manual = await fetch(base + path, {method:'POST',headers:{Authorization:`Bearer ${alice}`}});
+    assert.equal(manual.status,404,'Reservations are part of order creation, not a separate public write');
+    await manual.arrayBuffer();
+    const soldOut = await request('/orders', alice, {sku, quantity: 2});
+    assert.equal(soldOut.status, 409);
+    const {rows: [createdCount]} = await orders.query('SELECT count(*)::int AS count FROM orders.orders WHERE owner_id=$1', [users[0]]);
+    assert.equal(createdCount.count, 1, 'Unavailable stock must not create another order');
 
     client = new InventoryServiceClient(inventory.address, credentials.createInsecure());
     const rpc = client;
@@ -91,8 +91,11 @@ test('Gateway reserves owned pending orders through real Inventory gRPC and host
     });
     const released = await new Promise<ReleaseResponse>((resolve, reject) => rpc.release({orderId: String(first.body.id), sku}, internal, (err, value) => err ? reject(err) : resolve(value)));
     assert.equal(released.reservation?.state, 'released');
-    const retried = await request(secondPath, alice, undefined, true);
-    assert.equal(retried.status, 200, 'Failed reservation can be retried for the same existing order');
+    const second = await request('/orders', alice, {sku, quantity: 2});
+    assert.equal(second.status, 201, 'Released stock permits a new order');
+    const secondPath = `/orders/${String(second.body.id)}/reservation`;
+    const retried = await request(secondPath, alice);
+    assert.equal(retried.status, 200);
     assert.equal(retried.body.state, 'held');
 
     await stop(inventory.process);
@@ -100,6 +103,9 @@ test('Gateway reserves owned pending orders through real Inventory gRPC and host
     assert.equal((await request('/health/ready')).status, 503);
     assert.equal((await request('/health/live')).status, 200);
     assert.equal((await request(`/orders/${String(second.body.id)}`, alice)).status, 200);
+    assert.equal((await request('/orders', alice, {sku,quantity:1})).status,503);
+    const {rows: [outageCount]} = await orders.query('SELECT count(*)::int AS count FROM orders.orders WHERE owner_id=$1', [users[0]]);
+    assert.equal(outageCount.count,2,'Unavailable Inventory must not persist an order');
     inventory = await start('inventory', {...settings, INCIDENT_SYSTEM_INVENTORY_GRPC_ADDRESS: inventory.address}, children);
     let recovered = false;
     for (let i = 0; i < 30; i++) {

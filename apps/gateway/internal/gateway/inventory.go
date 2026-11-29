@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -17,9 +18,7 @@ type reservationResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-func (a *API) reserveOrder(w http.ResponseWriter, r *http.Request)   { a.orderReservation(w, r, true) }
-func (a *API) getReservation(w http.ResponseWriter, r *http.Request) { a.orderReservation(w, r, false) }
-func (a *API) orderReservation(w http.ResponseWriter, r *http.Request, create bool) {
+func (a *API) getReservation(w http.ResponseWriter, r *http.Request) {
 	if !bearerAuthorization(w, r) {
 		return
 	}
@@ -33,30 +32,12 @@ func (a *API) orderReservation(w http.ResponseWriter, r *http.Request, create bo
 		return
 	}
 	order := owned.GetOrder()
-	if order == nil || create && order.Status != "pending" {
-		reject(w, 409, "order_not_pending", "The order is not pending")
+	if order == nil {
+		reject(w, 502, "invalid_upstream_response", "Order returned an invalid response")
 		return
 	}
-	md, _ := metadata.FromOutgoingContext(ctx)
-	// The customer bearer is never forwarded as permission to commit Inventory stock.
-	inventoryContext := metadata.NewOutgoingContext(ctx, metadata.Pairs("x-service-token", a.inventoryToken))
-	if ids := md.Get("x-request-id"); len(ids) == 1 {
-		inventoryContext = metadata.AppendToOutgoingContext(inventoryContext, "x-request-id", ids[0])
-	}
-	var reservation *inventoryv1.Reservation
-	if create {
-		result, callErr := a.inventory.Reserve(inventoryContext, &inventoryv1.ReserveRequest{OrderId: order.Id, Sku: order.Sku, Quantity: order.Quantity})
-		err = callErr
-		if result != nil {
-			reservation = result.Reservation
-		}
-	} else {
-		result, callErr := a.inventory.GetReservation(inventoryContext, &inventoryv1.GetReservationRequest{OrderId: order.Id, Sku: order.Sku})
-		err = callErr
-		if result != nil {
-			reservation = result.Reservation
-		}
-	}
+	result, err := a.inventory.GetReservation(a.inventoryContext(ctx), &inventoryv1.GetReservationRequest{OrderId: order.Id, Sku: order.Sku})
+	reservation := result.GetReservation()
 	if err != nil {
 		a.rpcFailure(w, r, "inventory.reservation", err)
 		return
@@ -66,4 +47,14 @@ func (a *API) orderReservation(w http.ResponseWriter, r *http.Request, create bo
 		return
 	}
 	write(w, 200, reservationResponse{OrderID: reservation.OrderId, SKU: reservation.Sku, Quantity: reservation.Quantity, State: reservation.State, ExpiresAt: time.UnixMilli(reservation.ExpiresAtUnixMs).UTC()})
+}
+
+func (a *API) inventoryContext(ctx context.Context) context.Context {
+	md, _ := metadata.FromOutgoingContext(ctx)
+	// Inventory accepts only the service credential, never the customer bearer.
+	outgoing := metadata.NewOutgoingContext(ctx, metadata.Pairs("x-service-token", a.inventoryToken))
+	if ids := md.Get("x-request-id"); len(ids) == 1 {
+		outgoing = metadata.AppendToOutgoingContext(outgoing, "x-request-id", ids[0])
+	}
+	return outgoing
 }
