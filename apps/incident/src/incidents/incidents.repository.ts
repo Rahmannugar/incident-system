@@ -2,6 +2,7 @@ import {traceparent} from '../../../../packages/telemetry/ts/telemetry.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import {insertIncident,lockIncident,resolveIncident,touchIncident,insertInvestigation,getInvestigationForIncident,getIncident,getInvestigation,listIncidents,observeWindow} from './incidents.queries.js';
+import {ReportRepository} from '../reports/report.repository.ts';
 import {IncidentFailure,type Intake} from './incidents.types.ts';
 
 export class IncidentRepository {
@@ -32,6 +33,7 @@ export class IncidentRepository {
       throw error;
     } finally {client.release(discard);}
   }
+  report(id:string){return new ReportRepository(this.pool).read(id);}
   async incident(id:string) {const [row]=await getIncident.run({id},this.pool);return row;}
   async investigation(id:string) {const [row]=await getInvestigation.run({id},this.pool);return row;}
   list(limit:number) {return listIncidents.run({limit},this.pool);}

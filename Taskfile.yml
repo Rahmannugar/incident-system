@@ -125,7 +125,7 @@ tasks:
     desc: Compile and run persistence and service integration tests
     cmds:
       - node node_modules/typescript/bin/tsc
-      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
+      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js dist/apps/incident/test/report.integration.test.js dist/apps/incident/test/agent.schema.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
 
   build:
     desc: Compile TypeScript and Go services
@@ -190,7 +190,7 @@ tasks:
       - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts incident publish
 
   run-incident-worker:
-    desc: Run signed job receipt and dedicated Box lifecycle probes
+    desc: Run signed job receipt and dedicated Codex investigations
     cmds:
       - node --experimental-strip-types --env-file-if-exists=.env scripts/services.ts incident work
 
@@ -238,6 +238,20 @@ tasks:
     cmds:
       - node --experimental-strip-types scripts/stop.ts
       - docker compose --profile observability --profile test stop
+
+  check-agent-hosted:
+    desc: Verify built-in Codex reports for the two retained incident scenarios
+    env:
+      INCIDENT_SYSTEM_AGENT_HOSTED_CHECK: 'true'
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/agent.hosted.test.js
+
+  check-reports:
+    desc: Verify fenced structured reports and completed-attempt recovery
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/report.integration.test.js dist/apps/incident/test/agent.schema.test.js
 
   run-incident:
     desc: Run Incident intake and status APIs

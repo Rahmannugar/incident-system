@@ -30,6 +30,45 @@ const lockCoordinatorIR: any = {"usedParamSet":{},"params":[],"statement":"SELEC
 export const lockCoordinator = new PreparedQuery<ILockCoordinatorParams,ILockCoordinatorResult>(lockCoordinatorIR);
 
 
+/** 'ReconcileCompletedReports' parameters type */
+export type IReconcileCompletedReportsParams = void;
+
+/** 'ReconcileCompletedReports' return type */
+export interface IReconcileCompletedReportsResult {
+  investigation_id: string;
+}
+
+/** 'ReconcileCompletedReports' query type */
+export interface IReconcileCompletedReportsQuery {
+  params: IReconcileCompletedReportsParams;
+  result: IReconcileCompletedReportsResult;
+}
+
+const reconcileCompletedReportsIR: any = {"usedParamSet":{},"params":[],"statement":"WITH completed AS (\n    UPDATE incidents.investigations v\n    SET status='succeeded',claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL\n    FROM incidents.investigation_reports r\n    JOIN incidents.investigation_boxes b ON b.claim_token=r.claim_token AND b.investigation_id=r.investigation_id\n    WHERE v.id=r.investigation_id AND v.status<>'succeeded'\n      AND (v.status<>'running' OR v.lease_until<=now() OR v.run_deadline<=now())\n      AND (v.claim_token IS NULL OR v.claim_token=r.claim_token)\n      AND b.state='deleted' AND b.probe_result IS NOT NULL AND b.evidence_result IS NOT NULL\n    RETURNING v.id,r.claim_token\n)\nUPDATE incidents.investigation_attempts a\nSET status='agent_completed',error_code=NULL,finished_at=coalesce(a.finished_at,now())\nFROM completed c WHERE a.claim_token=c.claim_token AND a.investigation_id=c.id\nRETURNING a.investigation_id"};
+
+/**
+ * Query generated from SQL:
+ * ```
+ * WITH completed AS (
+ *     UPDATE incidents.investigations v
+ *     SET status='succeeded',claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
+ *     FROM incidents.investigation_reports r
+ *     JOIN incidents.investigation_boxes b ON b.claim_token=r.claim_token AND b.investigation_id=r.investigation_id
+ *     WHERE v.id=r.investigation_id AND v.status<>'succeeded'
+ *       AND (v.status<>'running' OR v.lease_until<=now() OR v.run_deadline<=now())
+ *       AND (v.claim_token IS NULL OR v.claim_token=r.claim_token)
+ *       AND b.state='deleted' AND b.probe_result IS NOT NULL AND b.evidence_result IS NOT NULL
+ *     RETURNING v.id,r.claim_token
+ * )
+ * UPDATE incidents.investigation_attempts a
+ * SET status='agent_completed',error_code=NULL,finished_at=coalesce(a.finished_at,now())
+ * FROM completed c WHERE a.claim_token=c.claim_token AND a.investigation_id=c.id
+ * RETURNING a.investigation_id
+ * ```
+ */
+export const reconcileCompletedReports = new PreparedQuery<IReconcileCompletedReportsParams,IReconcileCompletedReportsResult>(reconcileCompletedReportsIR);
+
+
 /** 'ExpireAttempts' parameters type */
 export type IExpireAttemptsParams = void;
 
@@ -135,7 +174,7 @@ export interface IClaimInvestigationQuery {
   result: IClaimInvestigationResult;
 }
 
-const claimInvestigationIR: any = {"usedParamSet":{"token":true,"deadlineSeconds":true},"params":[{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":490,"b":496}]},{"name":"deadlineSeconds","required":true,"transform":{"type":"scalar"},"locs":[{"a":563,"b":579}]}],"statement":"WITH candidate AS (\n    SELECT v.id FROM incidents.investigations v\n    JOIN incidents.investigation_inbox i ON i.job_id=v.id\n    WHERE v.status='queued' AND v.attempt_count<3 AND v.available_at<=now()\n      AND NOT EXISTS (SELECT 1 FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted')\n    ORDER BY v.created_at,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED\n)\nUPDATE incidents.investigations v\nSET status='running',attempt_count=attempt_count+1,claim_token=:token!,\n    lease_until=now()+interval '30 seconds',run_deadline=now()+(:deadlineSeconds!::integer * interval '1 second'),error_code=NULL\nFROM candidate c WHERE v.id=c.id\nRETURNING v.id,v.incident_id,v.attempt_count,v.claim_token,v.run_deadline,v.traceparent"};
+const claimInvestigationIR: any = {"usedParamSet":{"token":true,"deadlineSeconds":true},"params":[{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":591,"b":597}]},{"name":"deadlineSeconds","required":true,"transform":{"type":"scalar"},"locs":[{"a":664,"b":680}]}],"statement":"WITH candidate AS (\n    SELECT v.id FROM incidents.investigations v\n    JOIN incidents.investigation_inbox i ON i.job_id=v.id\n    WHERE v.status='queued' AND v.attempt_count<3 AND v.available_at<=now()\n      AND NOT EXISTS (SELECT 1 FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted')\n      AND NOT EXISTS (SELECT 1 FROM incidents.investigation_reports r WHERE r.investigation_id=v.id)\n    ORDER BY v.created_at,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED\n)\nUPDATE incidents.investigations v\nSET status='running',attempt_count=attempt_count+1,claim_token=:token!,\n    lease_until=now()+interval '30 seconds',run_deadline=now()+(:deadlineSeconds!::integer * interval '1 second'),error_code=NULL\nFROM candidate c WHERE v.id=c.id\nRETURNING v.id,v.incident_id,v.attempt_count,v.claim_token,v.run_deadline,v.traceparent"};
 
 /**
  * Query generated from SQL:
@@ -145,6 +184,7 @@ const claimInvestigationIR: any = {"usedParamSet":{"token":true,"deadlineSeconds
  *     JOIN incidents.investigation_inbox i ON i.job_id=v.id
  *     WHERE v.status='queued' AND v.attempt_count<3 AND v.available_at<=now()
  *       AND NOT EXISTS (SELECT 1 FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted')
+ *       AND NOT EXISTS (SELECT 1 FROM incidents.investigation_reports r WHERE r.investigation_id=v.id)
  *     ORDER BY v.created_at,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED
  * )
  * UPDATE incidents.investigations v
@@ -218,6 +258,7 @@ export const heartbeat = new PreparedQuery<IHeartbeatParams,IHeartbeatResult>(he
 
 /** 'FinishInvestigation' parameters type */
 export interface IFinishInvestigationParams {
+  agent: boolean;
   box: boolean;
   evidence: boolean;
   investigationId: string;
@@ -235,19 +276,23 @@ export interface IFinishInvestigationQuery {
   result: IFinishInvestigationResult;
 }
 
-const finishInvestigationIR: any = {"usedParamSet":{"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":53,"b":62},{"a":580,"b":589}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":100,"b":104},{"a":362,"b":366}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":241,"b":257},{"a":494,"b":510}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":296,"b":302},{"a":463,"b":469}]}],"statement":"UPDATE incidents.investigations\nSET status=CASE WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL\nWHERE id=:investigationId! AND status='running' AND claim_token=:token!\n  AND lease_until>now() AND run_deadline>now()\n  AND (NOT :box!::boolean OR EXISTS (\n    SELECT 1 FROM incidents.investigation_boxes b\n    WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!\n      AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)\n  ))\nRETURNING id"};
+const finishInvestigationIR: any = {"usedParamSet":{"agent":true,"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"agent","required":true,"transform":{"type":"scalar"},"locs":[{"a":53,"b":59},{"a":689,"b":695}]},{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":92,"b":101},{"a":619,"b":628}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":139,"b":143},{"a":401,"b":405}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":280,"b":296},{"a":533,"b":549},{"a":799,"b":815}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":335,"b":341},{"a":502,"b":508},{"a":835,"b":841}]}],"statement":"UPDATE incidents.investigations\nSET status=CASE WHEN :agent!::boolean THEN 'succeeded' WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL\nWHERE id=:investigationId! AND status='running' AND claim_token=:token!\n  AND lease_until>now() AND run_deadline>now()\n  AND (NOT :box!::boolean OR EXISTS (\n    SELECT 1 FROM incidents.investigation_boxes b\n    WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!\n      AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)\n  ))\n  AND (NOT :agent!::boolean OR EXISTS (\n    SELECT 1 FROM incidents.investigation_reports r\n    WHERE r.investigation_id=:investigationId! AND r.claim_token=:token!\n  ))\nRETURNING id"};
 
 /**
  * Query generated from SQL:
  * ```
  * UPDATE incidents.investigations
- * SET status=CASE WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
+ * SET status=CASE WHEN :agent!::boolean THEN 'succeeded' WHEN :evidence!::boolean THEN 'awaiting_agent' WHEN :box!::boolean THEN 'awaiting_evidence' ELSE 'awaiting_box' END,claim_token=NULL,lease_until=NULL,run_deadline=NULL,error_code=NULL
  * WHERE id=:investigationId! AND status='running' AND claim_token=:token!
  *   AND lease_until>now() AND run_deadline>now()
  *   AND (NOT :box!::boolean OR EXISTS (
  *     SELECT 1 FROM incidents.investigation_boxes b
  *     WHERE b.claim_token=:token! AND b.investigation_id=:investigationId!
  *       AND b.state='deleted' AND b.probe_result IS NOT NULL AND (NOT :evidence!::boolean OR b.evidence_result IS NOT NULL)
+ *   ))
+ *   AND (NOT :agent!::boolean OR EXISTS (
+ *     SELECT 1 FROM incidents.investigation_reports r
+ *     WHERE r.investigation_id=:investigationId! AND r.claim_token=:token!
  *   ))
  * RETURNING id
  * ```
@@ -257,6 +302,7 @@ export const finishInvestigation = new PreparedQuery<IFinishInvestigationParams,
 
 /** 'FinishAttempt' parameters type */
 export interface IFinishAttemptParams {
+  agent: boolean;
   box: boolean;
   evidence: boolean;
   investigationId: string;
@@ -274,12 +320,12 @@ export interface IFinishAttemptQuery {
   result: IFinishAttemptResult;
 }
 
-const finishAttemptIR: any = {"usedParamSet":{"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":61,"b":70}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":118,"b":122}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":235,"b":251}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":269,"b":275}]}],"statement":"UPDATE incidents.investigation_attempts SET status=CASE WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()\nWHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'\nRETURNING investigation_id"};
+const finishAttemptIR: any = {"usedParamSet":{"agent":true,"evidence":true,"box":true,"investigationId":true,"token":true},"params":[{"name":"agent","required":true,"transform":{"type":"scalar"},"locs":[{"a":61,"b":67}]},{"name":"evidence","required":true,"transform":{"type":"scalar"},"locs":[{"a":106,"b":115}]},{"name":"box","required":true,"transform":{"type":"scalar"},"locs":[{"a":163,"b":167}]},{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":280,"b":296}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":314,"b":320}]}],"statement":"UPDATE incidents.investigation_attempts SET status=CASE WHEN :agent!::boolean THEN 'agent_completed' WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()\nWHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'\nRETURNING investigation_id"};
 
 /**
  * Query generated from SQL:
  * ```
- * UPDATE incidents.investigation_attempts SET status=CASE WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
+ * UPDATE incidents.investigation_attempts SET status=CASE WHEN :agent!::boolean THEN 'agent_completed' WHEN :evidence!::boolean THEN 'evidence_probe_completed' WHEN :box!::boolean THEN 'box_probe_completed' ELSE 'coordination_completed' END,finished_at=now()
  * WHERE investigation_id=:investigationId! AND claim_token=:token! AND status='active'
  * RETURNING investigation_id
  * ```
@@ -472,6 +518,7 @@ export interface IReadScopeResult {
   id: string;
   investigation_id: string;
   services: stringArray;
+  summary: string;
   window_end: Date;
   window_start: Date;
 }
@@ -482,12 +529,12 @@ export interface IReadScopeQuery {
   result: IReadScopeResult;
 }
 
-const readScopeIR: any = {"usedParamSet":{"investigationId":true,"token":true},"params":[{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":186,"b":202}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":245,"b":251}]}],"statement":"SELECT i.id,i.services,i.activity_source,i.window_start,i.window_end,v.id AS investigation_id\nFROM incidents.incidents i JOIN incidents.investigations v ON v.incident_id=i.id\nWHERE v.id=:investigationId! AND v.status='running' AND v.claim_token=:token!\n  AND v.lease_until>now() AND v.run_deadline>now()"};
+const readScopeIR: any = {"usedParamSet":{"investigationId":true,"token":true},"params":[{"name":"investigationId","required":true,"transform":{"type":"scalar"},"locs":[{"a":196,"b":212}]},{"name":"token","required":true,"transform":{"type":"scalar"},"locs":[{"a":255,"b":261}]}],"statement":"SELECT i.id,i.summary,i.services,i.activity_source,i.window_start,i.window_end,v.id AS investigation_id\nFROM incidents.incidents i JOIN incidents.investigations v ON v.incident_id=i.id\nWHERE v.id=:investigationId! AND v.status='running' AND v.claim_token=:token!\n  AND v.lease_until>now() AND v.run_deadline>now()"};
 
 /**
  * Query generated from SQL:
  * ```
- * SELECT i.id,i.services,i.activity_source,i.window_start,i.window_end,v.id AS investigation_id
+ * SELECT i.id,i.summary,i.services,i.activity_source,i.window_start,i.window_end,v.id AS investigation_id
  * FROM incidents.incidents i JOIN incidents.investigations v ON v.incident_id=i.id
  * WHERE v.id=:investigationId! AND v.status='running' AND v.claim_token=:token!
  *   AND v.lease_until>now() AND v.run_deadline>now()

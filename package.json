@@ -17,7 +17,9 @@
     "@opentelemetry/sdk-trace": "3.1.1",
     "@pgtyped/runtime": "2.4.2",
     "@upstash/box": "0.8.1",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "undici": "7.30.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.75.0",

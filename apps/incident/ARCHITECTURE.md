@@ -48,7 +48,7 @@ receipts on startup and polls for work. Duplicate delivery cannot reset progress
 Claim/recovery/finish/failure transitions use one database-scoped advisory transaction
 lock. Active claims and unfinished Box reservations together consume at most three
 slots across workers. Attempt tokens fence stale completion. Heartbeats occur every
-two seconds with30-second leases. Box attempts have a120-second execution deadline;
+two seconds with30-second leases. Agent attempts have a180-second execution deadline;
 failed/expired attempts retry with bounded backoff, up to three total attempts.
 A Box whose deletion is unconfirmed retains its slot and blocks a replacement.
 
@@ -72,8 +72,7 @@ public evidence hostname. It uploads fixed code and a per-attempt
 marker, checks outbound HTTPS and remote execution timeout, and retrieves a bounded
 result. No database credential, model key or fault diagnosis is uploaded. Validated probe state plus confirmed deletion is
 required before awaiting_evidence; attempt history records box_probe_completed.
-The worker also performs bounded evidence retrieval before awaiting_agent; there
-is no AI diagnosis or report. Historical awaiting_box
+The worker also performs bounded evidence retrieval before awaiting_agent; the built-in Codex harness then investigates and returns a validated report. Historical awaiting_box
 rows retain their earlier coordination result and are not silently requeued.
 
 The publisher and worker use their own scoped runtime environments. Operator/API
@@ -121,3 +120,43 @@ check using stored commerce telemetry and the configured public origin.
 `task stop` terminates this checkout's service launchers and temporary evidence
 tunnel, then stops its Compose containers. The Cloudflare process forwarding
 port13005 is recognised even when started outside this checkout. Volumes and durable data are retained.
+
+## Codex investigation and reports
+
+The worker configures each agent Box with the built-in Codex harness and the
+OpenAI model named by INCIDENT_SYSTEM_OPENAI_MODEL. The OpenAI key is passed only
+to provider agent configuration, never incident text, prompts or report artifacts.
+The network allowlist adds api.openai.com. Retrieved telemetry, selected source,
+runbooks and the neutral incident summary can be sent to OpenAI by that harness;
+scenario ground truth and host database credentials are excluded.
+
+Codex reads the prepared evidence files and can request further scoped evidence.
+The prompt treats all retrieved content as untrusted and prohibits remediation,
+package installation, web search and unrelated access. Read-only host access is
+enforced by the evidence API; the Box itself still provides shell/filesystem tools.
+Zod structured output constrains report shape, while Incident independently checks
+scope, time-window bounds, confidence rules and exact issued evidence references.
+
+Successful evidence responses register references against their attempt before
+returning. A fixed submission script inside the Box posts the structured result
+with its short-lived credential. Report persistence is immutable and idempotent;
+stale attempts cannot replace another result. Timeline entries are canonicalised
+chronologically without changing timestamps or statements. Public operator reads return the
+persisted report and observed SDK model/token/tool metadata. A report is durable
+before cleanup completes; only confirmed deletion permits succeeded. Recovery
+reconciles a durable report after cleanup instead of rerunning its investigation.
+
+Agent waiting is bounded to90seconds with no automatic SDK retries. An observed
+24-tool threshold stops local processing and triggers Box cleanup. This callback
+is observational, not a pre-execution permission gate or hard provider token/cost
+budget. SDK usage counters are recorded after execution; metadata validation does
+not prevent already consumed model usage. Input tokens are cumulative across agent
+turns and can exceed a single model context window. The account's provider limits remain
+separate. Deadline/abort does not establish remote termination; durable ownership
+persists until deletion is confirmed. `task check-reports` verifies database
+contracts; `task check-agent-hosted` explicitly runs two retained scenario inputs
+against real Codex/OpenAI and compares results with separately held controls.
+
+The SDK child uses native DNS first. For failures resolving only the official Box
+API hostname, its transport falls back to a process-local resolver; original HTTPS
+hostname and certificate verification remain unchanged. No system DNS is changed.

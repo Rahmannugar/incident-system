@@ -25,6 +25,11 @@
       "mode": "sql",
       "include": "evidence/evidence.sql",
       "emitTemplate": "{{dir}}/{{name}}.queries.ts"
+    },
+    {
+      "mode": "sql",
+      "include": "reports/report.sql",
+      "emitTemplate": "{{dir}}/{{name}}.queries.ts"
     }
   ],
   "failOnError": true,

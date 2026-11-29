@@ -52,6 +52,13 @@ export function incidentServer(repository:IncidentRepository,pool:Pool,tokens:{a
           if(!/^\d{1,3}$/.test(raw)||Number(raw)<1||Number(raw)>100||[...url.searchParams.keys()].some(key=>key!=='limit'))throw new IncidentFailure(400,'invalid_request','Limit must be between1 and100');
           const rows=await repository.list(Number(raw));reply(response,200,{incidents:rows.map(incident)});return;
         }
+        const report=/^\/investigations\/([^/]+)\/report$/.exec(path);
+        if(request.method==='GET'&&report){
+          if(!report[1]||!uuidPattern.test(report[1]))throw new IncidentFailure(400,'invalid_request','A valid identifier is required');
+          const result=await repository.report(report[1]);
+          if(!result)throw new IncidentFailure(404,'not_found','Report not found');
+          reply(response,200,result);return;
+        }
         const match=/^\/(incidents|investigations)\/([^/]+)$/.exec(path);
         if(request.method==='GET'&&match){
           if(!match[2]||!uuidPattern.test(match[2]))throw new IncidentFailure(400,'invalid_request','A valid identifier is required');

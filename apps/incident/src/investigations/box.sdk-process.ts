@@ -1,6 +1,10 @@
+import {configureBoxTransport} from './box.transport.ts';
+import {agentConfiguration,agentInput,agentModel,agentReportSchema,agentResult,agentToolObservationLimit,investigationPrompt,reportSubmissionSource} from './box.agent.ts';
 import {evidenceBundle,evidenceResult,evidenceProbeSource} from './box.evidence.ts';
-import {Box,BoxError} from '@upstash/box';
+import {Agent,Box,BoxError} from '@upstash/box';
 import {BoxProviderError,probeResult,providerId,providerResource,record,type ProviderErrorCode,type SDKRequest} from './box.provider.ts';
+
+configureBoxTransport();
 
 const probeSource=`'use strict';
 const fs=require('node:fs');
@@ -15,28 +19,39 @@ const fs=require('node:fs');
 })().catch(()=>{process.exitCode=1;});
 `;
 
-function verifyBox(box:Box,resource:{evidenceOrigin?:string}):void {
+function verifyBox(box:Box,resource:{evidenceOrigin?:string},expectedAgentModel?:string):void {
   const policy=box.networkPolicy;
-  const allowed=['upstash.com',...(resource.evidenceOrigin?[new URL(resource.evidenceOrigin).hostname]:[])];
+  const allowed=['upstash.com',...(resource.evidenceOrigin?[new URL(resource.evidenceOrigin).hostname]:[]),...(expectedAgentModel?['api.openai.com']:[])];
+  if(expectedAgentModel&&(box.modelConfig.harness!==Agent.Codex||![expectedAgentModel,expectedAgentModel.slice('openai/'.length)].includes(box.modelConfig.model??'')))throw new BoxProviderError('box_invalid_response');
   if(box.size!=='small'||policy.mode!=='custom'||policy.allowedDomains?.length!==allowed.length||!allowed.every(domain=>policy.allowedDomains?.includes(domain))||(policy.allowedCidrs?.length??0)!==0)throw new BoxProviderError('box_invalid_response');
 }
 
 function request(value:unknown):SDKRequest {
   const row=record(value);
-  if(!row||typeof row.apiKey!=='string'||!row.apiKey||row.apiKey.length>4096)throw new BoxProviderError('box_rejected');
-  if(row.operation==='delete'&&providerId(row.id))return {operation:'delete',apiKey:row.apiKey,id:row.id};
+  if(!row||typeof row.apiKey!=='string'||!row.apiKey||row.apiKey.length>4096||row.agentModel!==undefined&&!agentModel(row.agentModel))throw new BoxProviderError('box_rejected');
+  const connection={apiKey:row.apiKey,...(typeof row.agentModel==='string'?{agentModel:row.agentModel}:{})};
+  if(row.operation==='delete'&&providerId(row.id))return {...connection,operation:'delete',id:row.id};
   if(!providerResource(row.resource))throw new BoxProviderError('box_rejected');
-  if(row.operation==='create'||row.operation==='list')return {operation:row.operation,apiKey:row.apiKey,resource:row.resource};
+  if(row.operation==='create'){
+    if(row.agent!==undefined&&(!agentConfiguration(row.agent)||row.agent.model!==row.agentModel))throw new BoxProviderError('box_rejected');
+    if(row.agentModel!==undefined&&!row.agent)throw new BoxProviderError('box_rejected');
+    return {...connection,operation:'create',resource:row.resource,...(agentConfiguration(row.agent)?{agent:row.agent}:{})};
+  }
+  if(row.operation==='list')return {...connection,operation:'list',resource:row.resource};
   const resource=record(row.resource);
-  if(row.operation==='evidence'&&resource&&providerId(resource.id)&&evidenceBundle(row.bundle)&&row.resource.evidenceOrigin===row.bundle.origin)return {operation:'evidence',apiKey:row.apiKey,resource:{...row.resource,id:resource.id},bundle:row.bundle};
-  if(row.operation==='probe'&&resource&&providerId(resource.id))return {operation:'probe',apiKey:row.apiKey,resource:{...row.resource,id:resource.id}};
+  if(!resource||!providerId(resource.id))throw new BoxProviderError('box_rejected');
+  const withId={...row.resource,id:resource.id};
+  if(row.operation==='evidence'&&evidenceBundle(row.bundle)&&row.resource.evidenceOrigin===row.bundle.origin)return {...connection,operation:'evidence',resource:withId,bundle:row.bundle};
+  if(row.operation==='investigate'&&agentInput(row.input)&&row.input.model===row.agentModel)return {...connection,operation:'investigate',resource:withId,input:row.input};
+  if(row.operation==='submitReport'&&agentResult(row.result)&&row.result.model===String(row.agentModel).slice('openai/'.length))return {...connection,operation:'submitReport',resource:withId,result:row.result};
+  if(row.operation==='probe')return {...connection,operation:'probe',resource:withId};
   throw new BoxProviderError('box_rejected');
 }
 async function execute(input:SDKRequest):Promise<unknown>{
   const connection={apiKey:input.apiKey,enableTelemetry:false};
   if(input.operation==='create'){
-    const box=await Box.create({...connection,name:input.resource.name,labels:[input.resource.label],runtime:'node',size:'small',timeout:20000,networkPolicy:{mode:'custom',allowedDomains:['upstash.com',...(input.resource.evidenceOrigin?[new URL(input.resource.evidenceOrigin).hostname]:[])]}});
-    if(!providerId(box.id))throw new BoxProviderError('box_invalid_response');verifyBox(box,input.resource);return box.id;
+    const box=await Box.create({...connection,name:input.resource.name,labels:[input.resource.label],runtime:'node',size:'small',timeout:20000,networkPolicy:{mode:'custom',allowedDomains:['upstash.com',...(input.resource.evidenceOrigin?[new URL(input.resource.evidenceOrigin).hostname]:[]),...(input.agentModel?['api.openai.com']:[])]},...(input.agent?{agent:{harness:Agent.Codex,model:input.agent.model,apiKey:input.agent.apiKey}}:{})});
+    if(!providerId(box.id))throw new BoxProviderError('box_invalid_response');verifyBox(box,input.resource,input.agentModel);return box.id;
   }
   if(input.operation==='list'){
     const boxes:unknown=await Box.list({...connection,label:input.resource.label});
@@ -68,9 +83,40 @@ async function execute(input:SDKRequest):Promise<unknown>{
     }
     throw new BoxProviderError('box_unavailable');
   }
+  if(input.operation==='investigate'){
+    const box=await Box.get(input.resource.id,{...connection,timeout:95000});
+    verifyBox(box,input.resource,input.agentModel);
+    let tools=0;
+    const run=await box.agent.run({
+      prompt:investigationPrompt(input.input),responseSchema:agentReportSchema,
+      timeout:90000,maxRetries:0,
+      options:{modelReasoningEffort:'low',webSearch:false},
+      // The SDK callback is an observation, not a pre-execution permission gate.
+      // BoxError propagates through its event parser; parent cleanup then deletes
+      // the Box before this attempt can release its durable resource slot.
+      onToolUse:()=>{tools++;if(tools>agentToolObservationLimit)throw new BoxError('Agent tool observation limit reached');},
+    });
+    if(run.status!=='completed')throw new BoxProviderError('box_unavailable');
+    const result={report:run.result,model:input.input.model.slice('openai/'.length),usage:{input_tokens:run.cost.inputTokens,output_tokens:run.cost.outputTokens,tool_calls:tools}};
+    if(!agentResult(result)||Buffer.byteLength(JSON.stringify(result))>32768)throw new BoxProviderError('box_invalid_response');
+    return result;
+  }
+  if(input.operation==='submitReport'){
+    const box=await Box.get(input.resource.id,{...connection,timeout:15000});
+    verifyBox(box,input.resource,input.agentModel);
+    const body=JSON.stringify(input.result);
+    if(Buffer.byteLength(body)>32768)throw new BoxProviderError('box_rejected');
+    await box.files.write({path:'/workspace/home/report-submission.json',content:body});
+    await box.files.write({path:'/workspace/home/submit-report.cjs',content:reportSubmissionSource});
+    const run=await box.exec.command('timeout -k 1s 10s node /workspace/home/submit-report.cjs');
+    if(run.status!=='completed'||run.exitCode!==0)throw new BoxProviderError('box_unavailable');
+    const acknowledgement=record(JSON.parse(await box.files.read('/workspace/home/report-submitted.json',{length:4096})));
+    if(acknowledgement?.accepted!==true)throw new BoxProviderError('box_invalid_response');
+    return null;
+  }
   if(input.operation==='evidence'){
     const box=await Box.get(input.resource.id,{...connection,timeout:55000});
-    verifyBox(box,input.resource);
+    verifyBox(box,input.resource,input.agentModel);
     await box.files.write({path:'/workspace/home/evidence-access.json',content:JSON.stringify(input.bundle)});
     const directory=await box.exec.command('timeout -k 1s 3s mkdir -p /workspace/home/runbooks');
     if(directory.status!=='completed'||directory.exitCode!==0)throw new BoxProviderError('box_unavailable');
@@ -85,7 +131,7 @@ async function execute(input:SDKRequest):Promise<unknown>{
   if(input.operation!=='probe')throw new BoxProviderError('box_rejected');
   const box=await Box.get(input.resource.id,{...connection,timeout:20000});
   if(box.id!==input.resource.id)throw new BoxProviderError('box_invalid_response');
-  verifyBox(box,input.resource);
+  verifyBox(box,input.resource,input.agentModel);
   await box.files.write({path:'/workspace/home/marker.txt',content:input.resource.marker});
   await box.files.write({path:'/workspace/home/probe.cjs',content:probeSource});
   const run=await box.exec.command('timeout -k 2s 10s node /workspace/home/probe.cjs');
@@ -106,14 +152,14 @@ function errorCode(error:unknown):ProviderErrorCode {
   }
   return 'box_unavailable';
 }
-function reply(message:unknown):void {
+function reply(message:unknown,limit=16384):void {
   if(!process.send){process.exitCode=1;return;}
-  if(Buffer.byteLength(JSON.stringify(message))>16384)message={ok:false,code:'box_invalid_response'};
+  if(Buffer.byteLength(JSON.stringify(message))>limit)message={ok:false,code:'box_invalid_response'};
   process.send(message,()=>{process.disconnect();process.exitCode=0;});
 }
 process.once('message',(value:unknown)=>{
   // Only fixed operations/results cross IPC. SDK errors, stdout and credentials
   // never become parent logs or investigation artifacts.
-  void Promise.resolve().then(()=>execute(request(value))).then(value=>reply({ok:true,value}),error=>reply({ok:false,code:errorCode(error)}));
+  void Promise.resolve().then(()=>request(value)).then(async input=>{const value=await execute(input);reply({ok:true,value},input.operation==='investigate'?40960:16384);},error=>reply({ok:false,code:errorCode(error)})).catch(error=>reply({ok:false,code:errorCode(error)}));
 });
 process.once('disconnect',()=>{process.exitCode=0;});

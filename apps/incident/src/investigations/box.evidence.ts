@@ -43,7 +43,7 @@ const fs=require('node:fs'),crypto=require('node:crypto');
   let data;try{data=JSON.parse(Buffer.concat(chunks).toString());}catch{throw new Error('Invalid evidence JSON');}
   return {status:response.status,data:data.evidence??data};
  }
- const service=bundle.services.includes('payment')?'payment':bundle.services[0];
+ const service=bundle.services.includes('payment')?'payment':bundle.services.includes('order')?'order':bundle.services[0];
  const query=new URLSearchParams({service,start:bundle.window.start,end:bundle.window.end});
  const manifest=await request(prefix+'manifest');if(manifest.status!==200)throw new Error('Manifest unavailable');
  fs.mkdirSync('/workspace/home/evidence',{recursive:true});
@@ -59,6 +59,15 @@ const fs=require('node:fs'),crypto=require('node:crypto');
  fs.writeFileSync('/workspace/home/evidence/metrics.json',JSON.stringify(metrics.data));
  fs.writeFileSync('/workspace/home/evidence/logs.json',JSON.stringify(logs.data));
  fs.writeFileSync('/workspace/home/evidence/health.json',JSON.stringify(health.data));
+ const scopedServices=[];
+ for(const name of bundle.services){
+  const range=new URLSearchParams({service:name,start:bundle.window.start,end:bundle.window.end});
+  const data={service:name};
+  if(name!==service){const otherLogs=await request(prefix+'logs?'+range+'&limit=10');if(otherLogs.status===200)data.logs=otherLogs.data;}
+  if(['order','payment'].includes(name))for(const kind of ['outbox_depth','outbox_age']){const view=await request(prefix+'metrics?'+range+'&kind='+kind);if(view.status===200)data[kind]=view.data;}
+  scopedServices.push(data);
+ }
+ fs.writeFileSync('/workspace/home/evidence/services.json',JSON.stringify(scopedServices));
  const match=JSON.stringify(logs.data).match(/"(?:trace_id|traceId)":"([a-f0-9]{32})"/);
  let traces=false;
  if(match){const trace=await request(prefix+'traces/'+match[1]+'?service='+service);if(trace.status!==200)throw new Error('Trace unavailable');fs.writeFileSync('/workspace/home/evidence/trace.json',JSON.stringify(trace.data));traces=true;}

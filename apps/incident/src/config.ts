@@ -68,3 +68,9 @@ export function incidentEvidenceConfig(){
   if(origin.protocol!=='https:'||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||!origin.hostname.includes('.')||/^[\d.]+$/.test(origin.hostname)||origin.hostname.endsWith('.localhost'))throw new ConfigurationError('Evidence public URL must be a public HTTPS origin');
   return {host:endpoint.hostname.replace(/^\[|\]$/g,''),port:Number(endpoint.port||80),origin:origin.origin,backends:{prometheus:'http://127.0.0.1:19090',loki:'http://127.0.0.1:13100',tempo:'http://127.0.0.1:13200'}};
 }
+
+export function incidentAgentConfig(){
+  const apiKey=required('INCIDENT_SYSTEM_OPENAI_API_KEY'),model=process.env.INCIDENT_SYSTEM_OPENAI_MODEL??'openai/gpt-5.4-mini';
+  if(apiKey.trim()!==apiKey||apiKey.length<16||!/^openai\/[a-zA-Z0-9._-]{1,80}$/.test(model))throw new ConfigurationError('OpenAI agent configuration is invalid');
+  return {apiKey,model};
+}

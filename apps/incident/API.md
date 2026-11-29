@@ -19,12 +19,17 @@ Read an incident, observed evidence window and associated investigation ID.
 GET /incidents/{id}
 
 Read persisted investigation status, coordination attempt count and error category.
-States are `queued`, `running`, `awaiting_box`, `awaiting_evidence`, `awaiting_agent` and `failed`.
+States are `queued`, `running`, `awaiting_box`, `awaiting_evidence`, `awaiting_agent`, `succeeded` and `failed`.
 `awaiting_box` records the earlier local coordination probe. `awaiting_evidence`
 means a Box lifecycle probe completed and deletion was confirmed. `awaiting_agent`
 means scoped evidence retrieval completed and its Box was deleted. These states
 do not mean an AI investigation ran or a report exists.
 GET /investigations/{id}
+
+Read a persisted version1 report with execution model, observed token/tool counts,
+attempt and creation time. A report can be durable while cleanup is still pending;
+`succeeded` requires confirmed Box deletion as well. Missing report returns404.
+GET /investigations/{id}/report
 
 Check whether the HTTP process responds.
 GET /health/live
@@ -77,3 +82,9 @@ queries accept ISO `start` and `end` together, within the authorised window.
 Arbitrary backend queries, URLs and filesystem paths are rejected. Missing/expired
 credentials return401, forbidden scope403, unavailable documents/traces404,
 invalid queries400 and oversized evidence413.
+
+Submit a structured report using the live attempt's scoped evidence credential.
+The body contains `report`, raw provider `model` and observed `usage` counters.
+First acceptance returns201, identical replay200, invalid report400 and conflicting
+or stale ownership409. Reports cite only references issued to that attempt.
+POST /investigations/{id}/report

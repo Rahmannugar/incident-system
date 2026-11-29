@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import type {InvestigationJob} from './dispatch.ts';
-import {lockCoordinator, expireAttempts, recoverInvestigations, countActive, claimInvestigation, insertAttempt, heartbeat, finishInvestigation, finishAttempt, failInvestigation, failAttempt, getJob, insertReceipt, lockReceipt, wakeWorker, readScope} from './coordination.queries.js';
+import {lockCoordinator, reconcileCompletedReports, expireAttempts, recoverInvestigations, countActive, claimInvestigation, insertAttempt, heartbeat, finishInvestigation, finishAttempt, failInvestigation, failAttempt, getJob, insertReceipt, lockReceipt, wakeWorker, readScope} from './coordination.queries.js';
 
 export class CoordinationConflict extends Error {
   constructor() {super('Investigation delivery conflicts with durable job identity');}
@@ -15,6 +15,7 @@ export interface Claim {
   traceparent?: string;
 }
 export interface InvestigationScope {
+  summary:string;
   incidentId: string;
   investigationId: string;
   services: readonly string[];
@@ -54,6 +55,9 @@ export class CoordinationRepository {
       // Every process uses this database-scoped lock before changing slot ownership.
       // Reclaiming expired attempts and counting live claims are one transaction.
       await lockCoordinator.run(undefined, client);
+      // A durable report is final evidence of completed reasoning. Reconcile it
+      // only after its Box deletion is confirmed, before expiry can assign retry.
+      await reconcileCompletedReports.run(undefined, client);
       await expireAttempts.run(undefined, client);
       await recoverInvestigations.run(undefined, client);
       const [count] = await countActive.run(undefined, client);
@@ -70,12 +74,12 @@ export class CoordinationRepository {
   async heartbeat(claim: Claim): Promise<boolean> {
     return (await heartbeat.run({investigationId: claim.investigationId, token: claim.token}, this.pool)).length === 1;
   }
-  async finish(claim: Claim, kind: 'coordination' | 'box' | 'evidence' = 'coordination'): Promise<boolean> {
+  async finish(claim: Claim, kind: 'coordination' | 'box' | 'evidence' | 'agent' = 'coordination'): Promise<boolean> {
     return this.transaction(async client => {
       await lockCoordinator.run(undefined, client);
-      const rows = await finishInvestigation.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence'}, client);
+      const rows = await finishInvestigation.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence' || kind === 'agent', agent: kind === 'agent'}, client);
       if (!rows.length) return false;
-      if (!(await finishAttempt.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence'}, client)).length) throw new Error('Owned investigation attempt is missing');
+      if (!(await finishAttempt.run({investigationId: claim.investigationId, token: claim.token, box: kind !== 'coordination', evidence: kind === 'evidence' || kind === 'agent', agent: kind === 'agent'}, client)).length) throw new Error('Owned investigation attempt is missing');
       return true;
     });
   }
@@ -92,6 +96,6 @@ export class CoordinationRepository {
   async readScope(claim: Claim): Promise<InvestigationScope> {
     const [row] = await readScope.run({investigationId: claim.investigationId, token: claim.token}, this.pool);
     if (!row || row.id !== claim.incidentId) throw new Error('Investigation claim is no longer active');
-    return {incidentId: row.id, investigationId: row.investigation_id, services: [...row.services], source: row.activity_source, window: {start: row.window_start, end: row.window_end}};
+    return {summary:row.summary,incidentId: row.id, investigationId: row.investigation_id, services: [...row.services], source: row.activity_source, window: {start: row.window_start, end: row.window_end}};
   }
 }

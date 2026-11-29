@@ -157,7 +157,7 @@ test('Real QStash dispatch commits signed receipts before independent worker coo
     assert.equal((await db.query('SELECT count(*)::int AS count FROM incidents.investigation_outbox WHERE exhausted_at IS NOT NULL')).rows[0].count,2);
     // New rows below use actual QStash. The prior direct acknowledgements only
     // exercise SQL fencing and never masquerade as broker acceptance evidence.
-    await db.query('TRUNCATE incidents.evidence_credentials,incidents.investigation_boxes,incidents.investigation_attempts,incidents.investigation_inbox,incidents.investigation_outbox,incidents.investigations,incidents.incidents');
+    await db.query('TRUNCATE incidents.investigation_reports,incidents.evidence_references,incidents.evidence_credentials,incidents.investigation_boxes,incidents.investigation_attempts,incidents.investigation_inbox,incidents.investigation_outbox,incidents.investigations,incidents.incidents');
 
     const previous=process.env.INCIDENT_SYSTEM_QSTASH_MODE;process.env.INCIDENT_SYSTEM_QSTASH_MODE='local';
     let local:Awaited<ReturnType<typeof startQStashContainer>>|undefined,receiver:Server|undefined,proxy:Server|undefined;

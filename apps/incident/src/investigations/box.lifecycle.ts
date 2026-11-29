@@ -1,7 +1,7 @@
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Claim} from './coordination.ts';
 import {BoxLifecycleRepository, type BoxResource} from './box.repository.ts';
-import type {BoxProvider, ProviderResource} from './box.provider.ts';
+import {BoxProviderError,type BoxProvider,type ProviderResource} from './box.provider.ts';
 import type {Executor} from './worker.ts';
 import {log} from '../logger.ts';
 import type {EvidenceAccessRepository,EvidenceCredential,EvidenceScope} from '../evidence/evidence.access.ts';
@@ -32,6 +32,7 @@ async function cleanup(repository:BoxLifecycleRepository,provider:BoxProvider,re
 
 export interface EvidenceExecution {
   origin:string;
+  agent?:{model:string};
   access:EvidenceAccessRepository;
   catalog(scope:EvidenceScope):Promise<EvidenceCatalog>;
   release(scope:EvidenceScope):unknown;
@@ -41,6 +42,7 @@ export function boxExecutor(repository:BoxLifecycleRepository,provider:BoxProvid
     const resource=await repository.reserve(claim);
     let id=resource.boxId;
     let completed=false;
+    let phase='create';
     let credential:EvidenceCredential|undefined;
     try{
       signal.throwIfAborted();
@@ -54,16 +56,33 @@ export function boxExecutor(repository:BoxLifecycleRepository,provider:BoxProvid
       if(!await repository.recordCreated(resource.token,id))throw new Error('Box ownership could not be persisted');
       resource.boxId=id;resource.state='created';
       log('info','investigation.box_created',{message:'Dedicated investigation Box created',investigation_id:claim.investigationId,attempt:claim.attempt,box_id:id});
+      phase='probe';
       const result=await provider.probe({...providerIdentity,id},signal);
       signal.throwIfAborted();
       if(!await repository.recordProbe(resource.token,result))throw new Error('Box probe could not be persisted');
       if(evidence&&credential){
+        credential=await evidence.access.issue(claim);
         const catalog=await evidence.catalog(credential.scope);
+        phase='evidence';
         const result=await provider.evidence({...providerIdentity,id},{origin:evidence.origin,token:credential.token,investigationId:claim.investigationId,services:credential.scope.services,window:{start:credential.scope.window.start.toISOString(),end:credential.scope.window.end.toISOString()},runbooks:catalog.runbooks.map(({path,content,sha256})=>({path,content,sha256}))},signal);
         signal.throwIfAborted();
         if(!await evidence.access.recordResult(claim,result))throw new Error('Evidence result could not be persisted');
+        if(evidence.agent){
+          phase='agent';
+          log('info','investigation.agent_started',{message:'Codex started the scoped incident investigation',investigation_id:claim.investigationId,incident_id:claim.incidentId,attempt:claim.attempt,model:evidence.agent.model});
+          const result=await provider.investigate({...providerIdentity,id},{scope:{summary:_scope.summary.replace(/\bBearer\s+\S+|\b(?:sk-|box_|sig_)[A-Za-z0-9_-]{12,}/gi,'[redacted]').slice(0,1200),incidentId:claim.incidentId,investigationId:claim.investigationId,services:credential.scope.services,window:{start:credential.scope.window.start.toISOString(),end:credential.scope.window.end.toISOString()}},model:evidence.agent.model},signal);
+          signal.throwIfAborted();
+          log('info','investigation.report_generated',{message:'Codex returned a structured report for validation',investigation_id:claim.investigationId,attempt:claim.attempt,model:result.model,input_tokens:result.usage.input_tokens,output_tokens:result.usage.output_tokens,tool_calls:result.usage.tool_calls});
+          phase='report';
+          await provider.submitReport({...providerIdentity,id},result,signal);
+          log('info','investigation.report_accepted',{message:'Validated investigation report was durably accepted',investigation_id:claim.investigationId,attempt:claim.attempt});
+          signal.throwIfAborted();
+        }
       }
       completed=true;
+    }catch(error){
+      log('warn','investigation.execution_failed',{message:'Investigation execution did not complete',investigation_id:claim.investigationId,attempt:claim.attempt,operation:phase,error_code:error instanceof BoxProviderError?error.code:'execution_failed'});
+      throw error;
     }finally{
       try{
         if(evidence&&credential)await evidence.access.revoke(claim);
