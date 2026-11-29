@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { tracing } from '../../../packages/telemetry/ts/telemetry.ts';
-import { incidentBoxConfig, incidentWorkerConfig, incidentEvidenceConfig, incidentAgentConfig } from './config.ts';
+import { incidentAgentConfig, incidentBoxConfig, incidentEvidenceConfig, incidentWorkerConfig } from './config.ts';
+import { evidenceRuntime } from './evidence/evidence.runtime.ts';
 import { boxExecutor, recoverBoxes } from './investigations/box.lifecycle.ts';
 import { SDKBoxProvider } from './investigations/box.provider.ts';
 import { BoxLifecycleRepository } from './investigations/box.repository.ts';
@@ -8,7 +9,6 @@ import { CoordinationRepository } from './investigations/coordination.ts';
 import { jobServer } from './investigations/jobs.http.ts';
 import { runWorker } from './investigations/worker.ts';
 import { log } from './logger.ts';
-import {evidenceRuntime} from './evidence/evidence.runtime.ts';
 
 async function main(){
   const config=incidentWorkerConfig(),boxConfig=incidentBoxConfig(),evidenceConfig=incidentEvidenceConfig(),agentConfig=incidentAgentConfig(),shutdown=tracing('incident');

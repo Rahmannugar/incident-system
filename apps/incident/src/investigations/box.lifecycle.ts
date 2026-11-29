@@ -18,7 +18,11 @@ async function cleanup(repository:BoxLifecycleRepository,provider:BoxProvider,re
   try {
     if(resource.state==='reserved'&&!knownId)return repository.markDeleted(resource.token);
     const ids=knownId?[knownId]:resource.boxId?[resource.boxId]:await provider.find(identity(resource),signal);
-    if(!ids.length){await repository.markCleanupError(resource.token,'create_uncertain');return false;}
+    if(!ids.length){
+      await repository.markCleanupError(resource.token,'create_uncertain');
+      log('warn','investigation.box_cleanup_pending',{message:'Box creation remains uncertain; resource identity could not be found and its slot is retained',investigation_id:resource.investigationId,attempt:resource.attempt,error_code:'create_uncertain'});
+      return false;
+    }
     for(const id of ids)await provider.delete(id,signal);
     const applied=await repository.markDeleted(resource.token);
     if(applied)log('info','investigation.box_deleted',{message:'Investigation Box deletion confirmed',investigation_id:resource.investigationId,attempt:resource.attempt});

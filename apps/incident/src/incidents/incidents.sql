@@ -22,7 +22,10 @@ SELECT * FROM incidents.investigations WHERE incident_id=:incidentId!;
 SELECT i.*,v.id AS investigation_id FROM incidents.incidents i LEFT JOIN incidents.investigations v ON v.incident_id=i.id WHERE i.id=:id!;
 
 /* @name GetInvestigation */
-SELECT * FROM incidents.investigations WHERE id=:id!;
+SELECT v.*,
+       (SELECT count(*)::int FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted') AS cleanup_pending,
+       (SELECT b.cleanup_error FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted' ORDER BY b.updated_at DESC LIMIT 1) AS cleanup_error
+FROM incidents.investigations v WHERE v.id=:id!;
 
 /* @name ListIncidents */
 SELECT i.*,v.id AS investigation_id FROM incidents.incidents i LEFT JOIN incidents.investigations v ON v.incident_id=i.id ORDER BY i.created_at DESC,i.id DESC LIMIT :limit!;

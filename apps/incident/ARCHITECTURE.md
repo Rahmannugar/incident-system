@@ -58,7 +58,9 @@ The worker commits a named resource reservation and creation intent before calli
 Upstash Box. Each attempt has a distinct provider name and label; a lost create
 response is reconciled by that identity. Creation is never blindly repeated.
 Cleanup persists across worker restart. An uncertain create with no discoverable
-resource remains inspectable and retains ownership instead of assuming absence.
+resource retains ownership instead of assuming absence. Investigation status
+exposes undeleted resource count and the latest unresolved cleanup category;
+structured cleanup-pending logs identify the investigation and attempt.
 
 The pinned official TypeScript SDK runs in short-lived child processes so static
 SDK calls cannot wait indefinitely in the worker. Those children receive only the
@@ -160,3 +162,10 @@ against real Codex/OpenAI and compares results with separately held controls.
 The SDK child uses native DNS first. For failures resolving only the official Box
 API hostname, its transport falls back to a process-local resolver; original HTTPS
 hostname and certificate verification remain unchanged. No system DNS is changed.
+
+`task check-recovery` exercises acknowledgement loss, ambiguous creation and
+cross-investigation HTTP boundaries using PostgreSQL and deliberate adapter faults.
+`task check-recovery-hosted` uses one real non-agent Box: its owning process is
+killed after ID persistence, a failed deletion retains its slot, and a fresh
+recovery process verifies deletion before retry admission. It does not call a
+model or claim adversarial model prompt-injection resistance.

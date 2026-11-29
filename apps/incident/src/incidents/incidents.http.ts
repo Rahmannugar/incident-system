@@ -64,7 +64,7 @@ export function incidentServer(repository:IncidentRepository,pool:Pool,tokens:{a
           if(!match[2]||!uuidPattern.test(match[2]))throw new IncidentFailure(400,'invalid_request','A valid identifier is required');
           const row=match[1]==='incidents'?await repository.incident(match[2]):await repository.investigation(match[2]);
           if(!row)throw new IncidentFailure(404,'not_found','Record not found');
-          reply(response,200,match[1]==='incidents'?incident(row as IGetIncidentResult):{id:row.id,incident_id:'incident_id' in row?row.incident_id:undefined,status:row.status,attempt_count:'attempt_count' in row?row.attempt_count:undefined,error_code:'error_code' in row?row.error_code:undefined,created_at:row.created_at});return;
+          reply(response,200,match[1]==='incidents'?incident(row as IGetIncidentResult):{id:row.id,incident_id:'incident_id' in row?row.incident_id:undefined,status:row.status,attempt_count:'attempt_count' in row?row.attempt_count:undefined,error_code:'error_code' in row?row.error_code:undefined,created_at:row.created_at,cleanup:{pending:'cleanup_pending' in row?row.cleanup_pending:0,error_code:'cleanup_error' in row?row.cleanup_error:null}});return;
         }
         throw new IncidentFailure(404,'not_found','Route not found');
       }catch(error){

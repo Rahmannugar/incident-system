@@ -36,7 +36,9 @@ test('Incident intake owns durable deduplication, resolution ordering and queued
     assert.equal(submitted.filter(row=>row.status===201).length,1);assert.equal(submitted.filter(row=>row.status===200).length,5);
     const id=String(submitted[0]!.body.incident_id),investigation=String(submitted[0]!.body.investigation_id);
     assert.equal((await call(`/incidents/${id}`)).body.activity_source,'integration');
-    assert.equal((await call(`/investigations/${investigation}`)).body.status,'queued');
+    const investigationStatus=(await call(`/investigations/${investigation}`)).body;
+    assert.equal(investigationStatus.status,'queued');
+    assert.deepEqual(investigationStatus.cleanup,{pending:0,error_code:null});
     assert.equal((await call('/incidents','POST',{...manual,summary:'Different scope'},apiToken,{'Idempotency-Key':key})).status,409);
     assert.equal((await call(`/incidents/${id}`,'GET',undefined,webhookToken)).status,401);
     assert.equal((await call('/webhooks/grafana','POST',{alerts:[]},apiToken)).status,401);

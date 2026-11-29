@@ -125,7 +125,7 @@ tasks:
     desc: Compile and run persistence and service integration tests
     cmds:
       - node node_modules/typescript/bin/tsc
-      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js dist/apps/incident/test/report.integration.test.js dist/apps/incident/test/agent.schema.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
+      - node --env-file-if-exists=.env --test --test-concurrency=1 dist/scripts/database/proof.test.js dist/apps/identity/test/identity.integration.test.js dist/apps/order/test/order.integration.test.js dist/apps/inventory/test/inventory.integration.test.js dist/apps/payment/test/payment.integration.test.js dist/apps/payment/test/outbox.integration.test.js dist/apps/payment/test/refund.integration.test.js dist/apps/gateway/test/settlement.integration.test.js dist/apps/notification/test/notification.integration.test.js dist/apps/incident/test/incident.integration.test.js dist/apps/incident/test/dispatch.integration.test.js dist/apps/incident/test/box.integration.test.js dist/apps/incident/test/evidence.backend.test.js dist/apps/incident/test/evidence.catalog.test.js dist/apps/incident/test/evidence.integration.test.js dist/apps/incident/test/report.integration.test.js dist/apps/incident/test/agent.schema.test.js dist/apps/incident/test/lifecycle.integration.test.js dist/apps/incident/test/isolation.integration.test.js dist/packages/telemetry/ts/telemetry.test.js dist/scripts/log-capture.test.js
 
   build:
     desc: Compile TypeScript and Go services
@@ -246,6 +246,20 @@ tasks:
     cmds:
       - node node_modules/typescript/bin/tsc
       - node --env-file-if-exists=.env --test dist/apps/incident/test/agent.hosted.test.js
+
+  check-recovery:
+    desc: Verify worker recovery, acknowledgement loss and investigation isolation
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/lifecycle.integration.test.js dist/apps/incident/test/isolation.integration.test.js dist/apps/incident/test/report.integration.test.js
+
+  check-recovery-hosted:
+    desc: Verify a real orphan Box is cleaned by a restarted process without model usage
+    env:
+      INCIDENT_SYSTEM_RECOVERY_HOSTED_CHECK: 'true'
+    cmds:
+      - node node_modules/typescript/bin/tsc
+      - node --env-file-if-exists=.env --test dist/apps/incident/test/recovery.hosted.test.js
 
   check-reports:
     desc: Verify fenced structured reports and completed-attempt recovery

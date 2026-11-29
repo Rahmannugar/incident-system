@@ -253,6 +253,8 @@ export interface IGetInvestigationResult {
   attempt_count: number;
   available_at: Date;
   claim_token: string | null;
+  cleanup_error: string | null;
+  cleanup_pending: number | null;
   created_at: Date;
   error_code: string | null;
   id: string;
@@ -269,12 +271,15 @@ export interface IGetInvestigationQuery {
   result: IGetInvestigationResult;
 }
 
-const getInvestigationIR: any = {"usedParamSet":{"id":true},"params":[{"name":"id","required":true,"transform":{"type":"scalar"},"locs":[{"a":48,"b":51}]}],"statement":"SELECT * FROM incidents.investigations WHERE id=:id!"};
+const getInvestigationIR: any = {"usedParamSet":{"id":true},"params":[{"name":"id","required":true,"transform":{"type":"scalar"},"locs":[{"a":369,"b":372}]}],"statement":"SELECT v.*,\n       (SELECT count(*)::int FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted') AS cleanup_pending,\n       (SELECT b.cleanup_error FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted' ORDER BY b.updated_at DESC LIMIT 1) AS cleanup_error\nFROM incidents.investigations v WHERE v.id=:id!"};
 
 /**
  * Query generated from SQL:
  * ```
- * SELECT * FROM incidents.investigations WHERE id=:id!
+ * SELECT v.*,
+ *        (SELECT count(*)::int FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted') AS cleanup_pending,
+ *        (SELECT b.cleanup_error FROM incidents.investigation_boxes b WHERE b.investigation_id=v.id AND b.state<>'deleted' ORDER BY b.updated_at DESC LIMIT 1) AS cleanup_error
+ * FROM incidents.investigations v WHERE v.id=:id!
  * ```
  */
 export const getInvestigation = new PreparedQuery<IGetInvestigationParams,IGetInvestigationResult>(getInvestigationIR);

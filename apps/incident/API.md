@@ -18,7 +18,9 @@ GET /incidents?limit=20
 Read an incident, observed evidence window and associated investigation ID.
 GET /incidents/{id}
 
-Read persisted investigation status, coordination attempt count and error category.
+Read persisted investigation status, attempt count, error category and cleanup summary.
+`cleanup.pending` counts undeleted Box reservations, including active execution;
+`cleanup.error_code` records the latest unresolved safe cleanup error or null.
 States are `queued`, `running`, `awaiting_box`, `awaiting_evidence`, `awaiting_agent`, `succeeded` and `failed`.
 `awaiting_box` records the earlier local coordination probe. `awaiting_evidence`
 means a Box lifecycle probe completed and deletion was confirmed. `awaiting_agent`
